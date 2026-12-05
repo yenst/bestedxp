@@ -103,4 +103,16 @@ check(ns.IsUpcomingStepVisible({ index = 5, elements = { { hideTooltip = true, t
 check(ns.IsUpcomingStepVisible({ index = 5, elements = { { rawtext = "Fallback raw" } } }, 10, {}) == true, "rawtext upcoming step visible")
 check(ns.IsUpcomingStepVisible({ index = 39, hidewindow = true, elements = { { text = "1" } } }, 10, {}) == false, "hidewindow (#hidewindow +1) step hidden from upcoming list")
 
+-- 8. NormalizeTopAnchor converts CENTER/LEFT/RIGHT/BOTTOM* into TOP* anchors
+local p, rp, x, y, changed = ns.NormalizeTopAnchor("CENTER", "CENTER", 500, 100, 420)
+check(p == "TOP" and rp == "CENTER" and x == 500 and y == 310 and changed == true, "CENTER converts to TOP shifted by +H/2")
+p, rp, x, y, changed = ns.NormalizeTopAnchor("LEFT", "LEFT", 40, -20, 300)
+check(p == "TOPLEFT" and rp == "LEFT" and x == 40 and y == 130 and changed == true, "LEFT converts to TOPLEFT shifted by +H/2")
+p, rp, x, y, changed = ns.NormalizeTopAnchor("BOTTOMRIGHT", "BOTTOMRIGHT", -32, 80, 400)
+check(p == "TOPRIGHT" and rp == "BOTTOMRIGHT" and x == -32 and y == 480 and changed == true, "BOTTOMRIGHT converts to TOPRIGHT shifted by +H")
+p, rp, x, y, changed = ns.NormalizeTopAnchor("TOPRIGHT", "TOPRIGHT", -32, -160, 400)
+check(p == "TOPRIGHT" and rp == "TOPRIGHT" and x == -32 and y == -160 and changed == false, "TOPRIGHT stays unchanged")
+p, rp, x, y, changed = ns.NormalizeTopAnchor("TOP", "CENTER", 500, 310, 120)
+check(p == "TOP" and rp == "CENTER" and x == 500 and y == 310 and changed == false, "TOP stays unchanged regardless of height")
+
 print(string.format("unit tests OK (%d assertions)", passed))

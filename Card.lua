@@ -230,11 +230,20 @@ local function pinTopLeft()
     if not (left and top and uiTop) then
         return false
     end
-    local x = math.floor(left + 0.5)
-    local y = math.floor(top - uiTop + 0.5)
+    local uiLeft = (UIParent.GetLeft and UIParent:GetLeft()) or 0
+    local x = math.floor((left - uiLeft) + 0.5)
+    local y = math.floor((top - uiTop) + 0.5)
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x, y)
     return true
+end
+
+local function currentCardHeight()
+    local h = frame and frame.GetHeight and frame:GetHeight()
+    if type(h) ~= "number" or h <= 0 then
+        return cardMaxHeight()
+    end
+    return h
 end
 
 local function saveCurrentPoint()
@@ -243,8 +252,50 @@ local function saveCurrentPoint()
     end
     local point, _, relPoint, x, y = frame:GetPoint(1)
     if point then
-        savePosition(point, relPoint or point, math.floor((x or 0) + 0.5), math.floor((y or 0) + 0.5))
+        local np, nrp, nx, ny = ns.NormalizeTopAnchor(point, relPoint, x, y, currentCardHeight())
+        savePosition(np, nrp, nx, ny)
     end
+end
+
+local function ensureTopAnchored(persist)
+    if not frame or not frame.GetPoint then
+        return false
+    end
+    local point, _, relPoint, x, y = frame:GetPoint(1)
+    if not point then
+        return false
+    end
+    local np, nrp, nx, ny, changed = ns.NormalizeTopAnchor(point, relPoint, x, y, currentCardHeight())
+    if not changed then
+        return false
+    end
+    frame:ClearAllPoints()
+    frame:SetPoint(np, UIParent, nrp, nx, ny)
+    if persist then
+        savePosition(np, nrp, nx, ny)
+    end
+    return true
+end
+
+local function saveNormalizedPosition(point, relPoint, x, y, refHeight)
+    if not point then
+        return
+    end
+    local h = (type(refHeight) == "number" and refHeight > 0) and refHeight or currentCardHeight()
+    local np, nrp, nx, ny = ns.NormalizeTopAnchor(point, relPoint, x, y, h)
+    savePosition(np, nrp, nx, ny)
+    if frame then
+        frame:ClearAllPoints()
+        frame:SetPoint(np, UIParent, nrp, nx, ny)
+    end
+end
+
+local function setCardHeight(h)
+    if not frame then
+        return
+    end
+    ensureTopAnchored(not unlockActive)
+    frame:SetHeight(h)
 end
 
 local function applyPosition()
@@ -254,7 +305,11 @@ local function applyPosition()
     frame:ClearAllPoints()
     local pos = ns.db and ns.db.pos
     if pos and pos.point then
-        frame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
+        local np, nrp, nx, ny, changed = ns.NormalizeTopAnchor(pos.point, pos.relPoint, pos.x, pos.y, cardMaxHeight())
+        if changed then
+            savePosition(np, nrp, nx, ny)
+        end
+        frame:SetPoint(np, UIParent, nrp, nx, ny)
     else
         frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -32, -160)
     end
@@ -706,7 +761,7 @@ local function renderLayout()
     if minimized then
         body:Hide()
         headerLine:Hide()
-        frame:SetHeight(HEADER_HEIGHT + 2)
+        setCardHeight(HEADER_HEIGHT + 2)
         return
     end
 
@@ -729,7 +784,7 @@ local function renderLayout()
         end
         contentHeight = 44
         local h = ns.Clamp(HEADER_HEIGHT + BODY_PAD_Y * 2 + contentHeight + 4, HEADER_HEIGHT + 48, maxH)
-        frame:SetHeight(h)
+        setCardHeight(h)
         applyScroll(0)
         return
     end
@@ -891,7 +946,7 @@ local function renderLayout()
 
     local desiredH = HEADER_HEIGHT + (BODY_PAD_Y * 2) + contentHeight + 4
     local finalH = unlockActive and maxH or ns.Clamp(desiredH, HEADER_HEIGHT + 44, maxH)
-    frame:SetHeight(finalH)
+    setCardHeight(finalH)
     applyScroll(scrollOffset)
 end
 
@@ -908,9 +963,7 @@ local function onUnlockModeChanged(active)
         frame:Show()
         return
     end
-    if pinTopLeft() then
-        saveCurrentPoint()
-    end
+    ensureTopAnchored(true)
     renderLayout()
     if not wasShownBeforeUnlock and ns.db and not ns.db.enabled then
         frame:Hide()
@@ -937,8 +990,7 @@ local function registerWithEllesmere()
             if h then Card.SetMaxHeight(h) end
         end,
         savePos = function(_, point, relPoint, x, y)
-            if not point then return end
-            savePosition(point, relPoint or point, math.floor(x + 0.5), math.floor(y + 0.5))
+            saveNormalizedPosition(point, relPoint, x, y, cardMaxHeight())
         end,
         loadPos = function() return ns.db and ns.db.pos end,
         clearPos = function()
@@ -947,8 +999,7 @@ local function registerWithEllesmere()
         end,
         applyPos = applyPosition,
         savePosition = function(_, point, relPoint, x, y)
-            if not point then return end
-            savePosition(point, relPoint or point, math.floor(x + 0.5), math.floor(y + 0.5))
+            saveNormalizedPosition(point, relPoint, x, y, cardMaxHeight())
         end,
         loadPosition = function() return ns.db and ns.db.pos end,
         clearPosition = function()
@@ -960,7 +1011,7 @@ local function registerWithEllesmere()
     local elem = type(eui.MakeUnlockElement) == "function" and eui.MakeUnlockElement(spec) or spec
     pcall(eui.RegisterUnlockElements, eui, { elem }, ns.TITLE)
     if type(eui.RegisterUnlockModeListener) == "function" then
-        pcall(eui.RegisterUnlockModeListener, eui, ns.TITLE, onUnlockModeChanged)
+        pcall(eui.RegisterUnlockModeListener, eui, "BestedXP_Card", onUnlockModeChanged)
     end
 end
 
@@ -1008,7 +1059,7 @@ function Card.ToggleMinimized()
     if not ns.db then
         return
     end
-    pinTopLeft()
+    ensureTopAnchored(true)
     ns.db.minimized = not ns.db.minimized
     renderLayout()
     saveCurrentPoint()

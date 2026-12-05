@@ -306,8 +306,8 @@ _G.EllesmereUI = {
             unlockElements[elems[i].key] = elems[i]
         end
     end,
-    RegisterUnlockModeListener = function(_, _, fn)
-        unlockListeners[#unlockListeners + 1] = fn
+    RegisterUnlockModeListener = function(_, key, fn)
+        unlockListeners[key or (#unlockListeners + 1)] = fn
     end,
 }
 
@@ -576,6 +576,8 @@ check(renderCount == 1, "10 burst UpdateText calls coalesced into exactly 1 UI r
 check(unlockElements["BestedXP_Card"] ~= nil, "Card registered with EllesmereUI Unlock Mode")
 check(unlockElements["BestedXP_Items"] ~= nil, "Quest Items registered with EllesmereUI Unlock Mode")
 check(unlockElements["BestedXP_Arrow"] ~= nil, "Arrow registered with EllesmereUI Unlock Mode")
+check(unlockListeners["BestedXP_Card"] ~= nil and unlockListeners["BestedXP_Items"] ~= nil and unlockListeners["BestedXP_Arrow"] ~= nil,
+    "All 3 modules registered distinct Unlock Mode listeners without key collision")
 
 unlockElements["BestedXP_Card"].setWidth("BestedXP_Card", 360)
 unlockElements["BestedXP_Card"].setHeight("BestedXP_Card", 420)
@@ -585,6 +587,26 @@ ns.Card.SetMaxHeight(180)
 local shortH = ns.Card.GetFrame():GetHeight()
 check(tallH > shortH, "Auto-fill upcoming steps dynamically grows card to render more steps at larger height")
 ns.Card.SetMaxHeight(420)
+
+-- Card saved with CENTER anchor from Unlock Mode must normalize to TOP so the header stays fixed as height changes
+unlockElements["BestedXP_Card"].savePos("BestedXP_Card", "CENTER", "CENTER", 500, 100)
+check(BestedXPDB.pos.point == "TOP" and BestedXPDB.pos.relPoint == "CENTER" and BestedXPDB.pos.x == 500 and BestedXPDB.pos.y == 310,
+    "Unlock Mode CENTER savePos normalizes to TOP anchor at top of maxHeight box")
+local cardFrame = ns.Card.GetFrame()
+local pBefore, _, rpBefore, xBefore, yBefore = cardFrame:GetPoint(1)
+ns.Card.SetMaxHeight(180)
+local pAfter, _, rpAfter, xAfter, yAfter = cardFrame:GetPoint(1)
+check(pBefore == "TOP" and pAfter == "TOP" and rpBefore == rpAfter and xBefore == xAfter and yBefore == yAfter,
+    "Shrinking/growing step list keeps TOP anchor and header coordinates unchanged")
+-- Even if an external caller leaves Card on a CENTER anchor, Card.Refresh normalizes to TOP before resizing
+cardFrame:ClearAllPoints()
+cardFrame:SetPoint("CENTER", UIParent, "CENTER", 450, 50)
+local hBeforeCenterFix = cardFrame:GetHeight()
+ns.Card.SetMaxHeight(420)
+local pFixed, _, rpFixed, xFixed, yFixed = cardFrame:GetPoint(1)
+check(pFixed == "TOP" and rpFixed == "CENTER" and xFixed == 450 and yFixed == math.floor(50 + hBeforeCenterFix * 0.5 + 0.5),
+    "Card.Refresh converts live CENTER anchor to TOP before changing height")
+
 ns.Card.SetBackgroundAlpha(0.5)
 check(BestedXPDB.bgAlpha == 0.5, "SetBackgroundAlpha updates BestedXPDB.bgAlpha")
 ns.Card.SetBackgroundAlpha(0.96)
@@ -627,9 +649,9 @@ check(#collected == 1 and collected[1].texture == 537768, "uncached quest item r
 mockRXP.activeItems = {}
 
 -- Unlock mode shows preview even when items are empty
-for i = 1, #unlockListeners do unlockListeners[i](true) end
+for _, fn in pairs(unlockListeners) do fn(true) end
 check(itemsFrame:IsShown() == true, "Unlock mode displays Items preview when empty")
-for i = 1, #unlockListeners do unlockListeners[i](false) end
+for _, fn in pairs(unlockListeners) do fn(false) end
 check(itemsFrame:IsShown() == false, "Exiting unlock mode re-hides empty Items bar")
 
 -- 6. Verify Waypoint Arrow throttling & idle OnUpdate detachment ------------

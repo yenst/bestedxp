@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.1
+
+- Fixed Step Card growing vertically from the middle when step lists change height:
+  - Normalized non-top anchors (`CENTER`, `LEFT`, `RIGHT`, `BOTTOM*`) saved by EllesmereUI Unlock Mode or existing `BestedXPDB` into top-anchored equivalents (`TOP`, `TOPLEFT`, `TOPRIGHT`), keeping the header pinned in place while the list grows/shrinks downward.
+  - Fixed EllesmereUI Unlock Mode listener key collision across Card, Quest Items, and Waypoint Arrow so all three frames receive Unlock Mode enter/exit events independently.
+
 ## v0.1.0
 
 - Initial release of **BestedXP** for World of Warcraft: Forever (`16001`).

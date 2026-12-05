@@ -330,7 +330,7 @@ local function registerWithEllesmere()
     local elem = type(eui.MakeUnlockElement) == "function" and eui.MakeUnlockElement(spec) or spec
     pcall(eui.RegisterUnlockElements, eui, { elem }, ns.TITLE)
     if type(eui.RegisterUnlockModeListener) == "function" then
-        pcall(eui.RegisterUnlockModeListener, eui, ns.TITLE, onUnlockModeChanged)
+        pcall(eui.RegisterUnlockModeListener, eui, "BestedXP_Arrow", onUnlockModeChanged)
     end
 end
 

@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.ADDON = ADDON
 ns.TITLE = "BestedXP"
-ns.VERSION = "0.1.0"
+ns.VERSION = "0.1.1"
 
 ns.CARD_MIN_WIDTH = 220
 ns.CARD_MAX_WIDTH = 520
@@ -321,6 +321,36 @@ function ns.SortActiveSteps(activeSteps, out)
         sortOrigIdx[k] = nil
     end
     return out, n
+end
+
+-- Converts any WoW anchor point into a top-anchored equivalent (TOPLEFT, TOP,
+-- TOPRIGHT) for a frame of the given height so resizing height always grows
+-- downward from a fixed header. Returns point, relPoint, x, y, changed.
+local TOP_ANCHOR_MAP = {
+    TOPLEFT = { point = "TOPLEFT", factor = 0 },
+    TOP = { point = "TOP", factor = 0 },
+    TOPRIGHT = { point = "TOPRIGHT", factor = 0 },
+    LEFT = { point = "TOPLEFT", factor = 0.5 },
+    CENTER = { point = "TOP", factor = 0.5 },
+    RIGHT = { point = "TOPRIGHT", factor = 0.5 },
+    BOTTOMLEFT = { point = "TOPLEFT", factor = 1 },
+    BOTTOM = { point = "TOP", factor = 1 },
+    BOTTOMRIGHT = { point = "TOPRIGHT", factor = 1 },
+}
+
+function ns.NormalizeTopAnchor(point, relPoint, x, y, height)
+    local info = TOP_ANCHOR_MAP[point]
+    local nx = math.floor((tonumber(x) or 0) + 0.5)
+    local ny = tonumber(y) or 0
+    if not info then
+        return "TOPRIGHT", "TOPRIGHT", -32, -160, true
+    end
+    local nrp = relPoint or point
+    if info.factor == 0 then
+        return info.point, nrp, nx, math.floor(ny + 0.5), false
+    end
+    local h = tonumber(height) or 0
+    return info.point, nrp, nx, math.floor(ny + (h * info.factor) + 0.5), true
 end
 
 function ns.Print(msg)
