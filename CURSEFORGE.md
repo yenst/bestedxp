@@ -1,8 +1,3 @@
-<!--
-Paste-ready CurseForge listing for BestedXP.
-Copy the Summary line into CurseForge's "Summary" field, and everything under
-"Description" into the main project description box (Markdown).
--->
 
 ## Summary (1-line)
 
@@ -58,8 +53,12 @@ You can verify live numbers on your own machine anytime with **`/bxp bench`**.
 ### Requirements
 
 - **World of Warcraft: Forever** (`16001`)
-- **RestedXP Guides** (`RXPGuides`) installed & enabled
-- **EllesmereUI** *(optional — full live theme & Unlock Mode integration when installed)*
+- **RestedXP Guides** (`RXPGuides`) — required dependency (installed & enabled)
+- **EllesmereUI** — optional dependency (full live theme, icons & Unlock Mode integration when installed)
+
+### Disclaimer
+
+BestedXP is an independent, unofficial UI companion for RestedXP Guides and is not affiliated with or endorsed by RestedXP. It bundles no RestedXP code, guides, or assets, and does not unlock or bypass any paid guides — it only displays guides already installed in your `RXPGuides` addon.
 
 ### Source & Issues
 
