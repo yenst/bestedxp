@@ -1,0 +1,240 @@
+local _, ns = ...
+
+local Theme = ns.Theme
+local Killer = ns.Killer
+local Card = ns.Card
+local Items = ns.Items
+local Arrow = ns.Arrow
+local SettingsUI = ns.Settings
+
+local events = CreateFrame("Frame")
+local initialized = false
+
+function ns.PrintPerf()
+    local info = Killer.PerfSummary()
+    local list = info.killedCount > 0 and table.concat(info.killed, ", ") or "none"
+    ns.Print(string.format(
+        "RXP attached=%s | UI killed=%s | Ticks=%d | Modules killed (%d): %s | Arrow ticking=%s | BestedXP mem=%.1f KB",
+        tostring(info.attached),
+        tostring(info.uiSuppressed),
+        info.tickerAlive or 0,
+        info.killedCount,
+        list,
+        tostring(Arrow.IsTicking()),
+        info.memoryKB or 0
+    ))
+end
+
+function ns.PrintBench()
+    local P = _G.C_AddOnProfiler
+    local M = _G.Enum and _G.Enum.AddOnProfilerMetric
+    if UpdateAddOnMemoryUsage then
+        pcall(UpdateAddOnMemoryUsage)
+    end
+    local rxpMem = (GetAddOnMemoryUsage and GetAddOnMemoryUsage("RXPGuides") or 0) / 1024
+    local bxpMem = GetAddOnMemoryUsage and GetAddOnMemoryUsage(ns.ADDON) or 0
+    if not (P and P.GetAddOnMetric and M) then
+        ns.Print(string.format(
+            "Profiler unavailable | RXPGuides mem=%.1f MB | BestedXP mem=%.1f KB | Killed=%d modules",
+            rxpMem, bxpMem, Killer.killedCount
+        ))
+        return
+    end
+    local function read(addonName)
+        local rec = P.GetAddOnMetric(addonName, M.RecentAverageTime) or 0
+        local avg = P.GetAddOnMetric(addonName, M.SessionAverageTime) or 0
+        local enc = P.GetAddOnMetric(addonName, M.EncounterAverageTime) or 0
+        local pk = P.GetAddOnMetric(addonName, M.PeakTime) or 0
+        local o5 = M.CountTimeOver5Ms and (P.GetAddOnMetric(addonName, M.CountTimeOver5Ms) or 0) or 0
+        return rec, avg, enc, pk, o5
+    end
+    local r1, a1, e1, p1, o1 = read("RXPGuides")
+    local r2, a2, e2, p2, o2 = read(ns.ADDON)
+    ns.Print(string.format(
+        "RXPGuides: recent=%.3fms avg=%.3fms combat=%.3fms peak=%.2fms >5ms=%d mem=%.1fMB",
+        r1, a1, e1, p1, o1, rxpMem
+    ))
+    ns.Print(string.format(
+        "BestedXP:  recent=%.3fms avg=%.3fms combat=%.3fms peak=%.2fms >5ms=%d mem=%.1fKB",
+        r2, a2, e2, p2, o2, bxpMem
+    ))
+    ns.Print(string.format(
+        "Combined:  recent=%.3fms avg=%.3fms combat=%.3fms | killed=%d modules | arrowTick=%s",
+        r1 + r2, a1 + a2, e1 + e2, Killer.killedCount, tostring(Arrow.IsTicking())
+    ))
+end
+
+function ns.PrintDebug()
+    local rxp = Killer.GetRXP()
+    local info = Killer.PerfSummary()
+    if not rxp then
+        ns.Print("Debug: RXP not found")
+        return
+    end
+    local legacy = rxp.RXPFrame
+    local csf = legacy and legacy.CurrentStepFrame
+    local st = Killer.GetState()
+    ns.Print(string.format(
+        "Debug: inWorld=%s ticks=%d rxpHidden=%s v2=%s legShown=%s csfShown=%s updSteps=%s loadNext=%s step=%d/%d err=%s",
+        tostring(info.inWorld),
+        info.tickerAlive or 0,
+        tostring(rxp.isHidden),
+        tostring(rxp.v2 and rxp.v2.IsEnabled and rxp.v2:IsEnabled()),
+        tostring(legacy and legacy:IsShown()),
+        tostring(csf and csf:IsShown()),
+        tostring(rxp.updateSteps),
+        tostring(rxp.loadNextStep),
+        st and st.currentStep or 0,
+        st and st.totalSteps or 0,
+        tostring(info.lastError or "none")
+    ))
+    local activeSteps = st and st.activeSteps
+    if type(activeSteps) == "table" then
+        for i = 1, #activeSteps do
+            local step = activeSteps[i]
+            if step and type(step.elements) == "table" then
+                for j = 1, #step.elements do
+                    local el = step.elements[j]
+                    if el then
+                        ns.Print(string.format(
+                            "  S%s[%d] tag=%s done=%s skip=%s txtOnly=%s req=%s frame=%s",
+                            tostring(step.index),
+                            j,
+                            tostring(el.tag),
+                            tostring(el.completed),
+                            tostring(el.skip),
+                            tostring(el.textOnly),
+                            tostring(el.requestFromServer),
+                            tostring(el.frame ~= nil)
+                        ))
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function printHelp()
+    ns.Print("Commands: /bxp bench | perf | debug | settings | guides | next | prev | skip | min | show | hide | lock | reset")
+end
+
+local function handleSlash(msg)
+    local cmd = string.lower((msg or ""):match("^%s*(%S*)") or "")
+    if cmd == "" or cmd == "help" then
+        ns.PrintPerf()
+        printHelp()
+    elseif cmd == "settings" or cmd == "options" or cmd == "config" then
+        SettingsUI.Toggle()
+    elseif cmd == "guides" or cmd == "guide" then
+        Card.ToggleGuidePicker()
+    elseif cmd == "bench" or cmd == "benchmark" then
+        ns.PrintBench()
+    elseif cmd == "debug" then
+        ns.PrintDebug()
+    elseif cmd == "perf" or cmd == "status" or cmd == "stats" then
+        ns.PrintPerf()
+    elseif cmd == "next" then
+        Killer.StepDelta(1)
+    elseif cmd == "prev" or cmd == "back" then
+        Killer.StepDelta(-1)
+    elseif cmd == "skip" then
+        Killer.SkipCurrentStep()
+    elseif cmd == "min" or cmd == "collapse" then
+        Card.ToggleMinimized()
+    elseif cmd == "show" then
+        ns.db.enabled = true
+        Card.Show()
+        Items.Refresh()
+        Arrow.Refresh()
+    elseif cmd == "hide" then
+        ns.db.enabled = false
+        Card.Hide()
+        Items.Refresh()
+        Arrow.Refresh()
+    elseif cmd == "lock" then
+        Card.ToggleLock()
+    elseif cmd == "reset" then
+        Card.ResetPosition()
+        Items.ResetPosition()
+        Arrow.ResetPosition()
+        ns.Print("Card, Quest Items, and Arrow positions reset.")
+    elseif cmd == "kill" or cmd == "reattach" then
+        Killer.Attach()
+        ns.PrintPerf()
+    else
+        printHelp()
+    end
+end
+
+local function bootstrap()
+    if initialized then
+        return
+    end
+    initialized = true
+
+    _G.BestedXPDB = _G.BestedXPDB or {}
+    ns.db = ns.ApplyDefaults(_G.BestedXPDB, ns.DEFAULTS)
+
+    Theme.Load()
+    Card.Init()
+    Items.Init()
+    Arrow.Init()
+    SettingsUI.RegisterNative()
+
+    Killer.Attach()
+
+    _G.BINDING_HEADER_BESTEDXP = ns.TITLE
+    _G["BINDING_NAME_CLICK BestedXPItemButton1:LeftButton"] = "Use Active Quest Item 1"
+    _G.BINDING_NAME_BESTEDXP_SKIP = "Skip Current Step"
+    _G.BestedXP_SkipStep = function()
+        Killer.SkipCurrentStep()
+    end
+
+    _G.SLASH_BESTEDXP1 = "/bxp"
+    _G.SLASH_BESTEDXP2 = "/bestedxp"
+    _G.SlashCmdList["BESTEDXP"] = handleSlash
+end
+
+events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("PLAYER_LEAVING_WORLD")
+events:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+events:RegisterEvent("BAG_UPDATE_DELAYED")
+events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+events:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+events:RegisterEvent("BAG_UPDATE_COOLDOWN")
+events:RegisterEvent("PLAYER_REGEN_DISABLED")
+events:RegisterEvent("PLAYER_REGEN_ENABLED")
+
+events:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGIN" then
+        bootstrap()
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        bootstrap()
+        Killer.SetInWorld(true)
+        Killer.Attach()
+        if C_Timer and C_Timer.After then
+            -- Re-enforce after RXP's delayed 2s default-guide load timer.
+            C_Timer.After(1.5, function()
+                Killer.Attach()
+            end)
+        end
+    elseif event == "PLAYER_LEAVING_WORLD" then
+        Killer.SetInWorld(false)
+    elseif event == "ZONE_CHANGED_NEW_AREA" then
+        if Killer.inWorld then
+            Arrow.Refresh()
+        end
+    elseif event == "BAG_UPDATE_DELAYED" or event == "PLAYER_EQUIPMENT_CHANGED" then
+        if Items.HasTrackedItems() then
+            Killer.RequestRefresh(false, true, false, false)
+        end
+    elseif event == "SPELL_UPDATE_COOLDOWN" or event == "BAG_UPDATE_COOLDOWN" then
+        Items.UpdateCooldowns()
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        Card.SetCombatHidden(true)
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        Card.SetCombatHidden(false)
+        Items.OnCombatEnd()
+    end
+end)

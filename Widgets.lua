@@ -1,0 +1,607 @@
+local _, ns = ...
+
+-- Reusable flat UI primitives matching Raccoon & Marketplace's EllesmereUI look:
+-- pixel-perfect 4-strip borders, neutral dark surfaces, slim draggable scrollbar,
+-- flat checkboxes, flat buttons, and live EUI font/accent updates.
+local Theme = ns.Theme
+local W = {}
+ns.W = W
+
+W.FLAT = "Interface\\Buttons\\WHITE8X8"
+W.TITLE_BAR_HEIGHT = 25
+
+local ICON_CROP = 0.07
+local CLOSE_ATLAS = "uitools-icon-close"
+local SCROLL_TRACK_WIDTH = 6
+local SCROLL_THUMB_WIDTH = 4
+local SCROLL_MIN_THUMB = 18
+
+local trackedFonts = setmetatable({}, { __mode = "k" })
+local trackedAccents = {}
+
+local function hasAtlas(name)
+    return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) ~= nil
+end
+
+local function disablePixelSnap(tex)
+    if tex.SetSnapToPixelGrid then
+        tex:SetSnapToPixelGrid(false)
+        tex:SetTexelSnappingBias(0)
+    end
+end
+
+function W.PixelSize(frame)
+    local _, ph = GetPhysicalScreenSize and GetPhysicalScreenSize()
+    local perfect = (ph and ph > 0) and (768 / ph) or 1
+    local es = (frame and frame.GetEffectiveScale and frame:GetEffectiveScale())
+        or (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale())
+        or 1
+    if type(es) ~= "number" or es <= 0 then
+        es = 1
+    end
+    return perfect / es
+end
+
+local function makeBorderStrip(parent, layer, sublevel, r, g, b, a)
+    local tex = parent:CreateTexture(nil, layer, nil, sublevel)
+    tex:SetColorTexture(r, g, b, a)
+    disablePixelSnap(tex)
+    return tex
+end
+
+function W.Border(frame, color, layer, sublevel)
+    local c = color or Theme.border
+    local r, g, b, a = c[1], c[2], c[3], c[4] or 1
+    layer = layer or "BORDER"
+    sublevel = sublevel or 0
+
+    local top = makeBorderStrip(frame, layer, sublevel, r, g, b, a)
+    local bottom = makeBorderStrip(frame, layer, sublevel, r, g, b, a)
+    local left = makeBorderStrip(frame, layer, sublevel, r, g, b, a)
+    local right = makeBorderStrip(frame, layer, sublevel, r, g, b, a)
+
+    local lastPx
+    local function snap()
+        local px = W.PixelSize(frame)
+        if px == lastPx then
+            return
+        end
+        lastPx = px
+        top:ClearAllPoints()
+        top:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+        top:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+        top:SetHeight(px)
+
+        bottom:ClearAllPoints()
+        bottom:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+        bottom:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+        bottom:SetHeight(px)
+
+        left:ClearAllPoints()
+        left:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -px)
+        left:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, px)
+        left:SetWidth(px)
+
+        right:ClearAllPoints()
+        right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -px)
+        right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, px)
+        right:SetWidth(px)
+    end
+
+    snap()
+    if frame.HookScript then
+        frame:HookScript("OnShow", snap)
+        frame:HookScript("OnSizeChanged", snap)
+    end
+
+    local border = { top = top, bottom = bottom, left = left, right = right }
+    function border:SetColor(nr, ng, nb, na)
+        if type(nr) == "table" then
+            nr, ng, nb, na = nr[1], nr[2], nr[3], nr[4]
+        end
+        na = na or 1
+        top:SetColorTexture(nr, ng, nb, na)
+        bottom:SetColorTexture(nr, ng, nb, na)
+        left:SetColorTexture(nr, ng, nb, na)
+        right:SetColorTexture(nr, ng, nb, na)
+    end
+    function border:SetShown(shown)
+        top:SetShown(shown)
+        bottom:SetShown(shown)
+        left:SetShown(shown)
+        right:SetShown(shown)
+    end
+    return border
+end
+
+local function setBorderColor(target, r, g, b, a)
+    if type(r) == "table" then
+        r, g, b, a = r[1], r[2], r[3], r[4]
+    end
+    a = a or 1
+    if target.border and target.border.SetColor then
+        target.border:SetColor(r, g, b, a)
+        return
+    end
+    local eui = _G.EllesmereUI
+    local pp = eui and (eui.PanelPP or eui.PP)
+    if pp and pp.SetBorderColor then
+        pp.SetBorderColor(target, r, g, b, a)
+    end
+end
+
+local function makeSolid(parent, layer, color, sublevel)
+    local tex = parent:CreateTexture(nil, layer, nil, sublevel)
+    tex:SetColorTexture(color[1], color[2], color[3], color[4] or 1)
+    tex:SetAllPoints()
+    return tex
+end
+
+local function applyTextFont(fs, size, explicitFlags)
+    local flags = explicitFlags ~= nil and explicitFlags or (Theme.fontFlags or "")
+    local useShadow = flags == "" and Theme.fontShadow ~= false
+    local eui = _G.EllesmereUI
+    if eui and type(eui.PrimeFontShadow) == "function" then
+        pcall(eui.PrimeFontShadow, fs, useShadow)
+    end
+    fs:SetFont(Theme.font, size, flags)
+    if not fs:GetFont() then
+        fs:SetFont(STANDARD_TEXT_FONT, size, flags)
+    end
+    if fs.SetShadowOffset then
+        if useShadow then
+            fs:SetShadowOffset(1, -1)
+            if fs.SetShadowColor then
+                fs:SetShadowColor(0, 0, 0, 0.85)
+            end
+        else
+            fs:SetShadowOffset(0, 0)
+        end
+    end
+end
+
+Theme.OnChange(function()
+    for fs, info in pairs(trackedFonts) do
+        applyTextFont(fs, info.size, info.flags)
+    end
+    for i = 1, #trackedAccents do
+        pcall(trackedAccents[i])
+    end
+end)
+
+function W.TrackAccent(fn)
+    if type(fn) == "function" then
+        trackedAccents[#trackedAccents + 1] = fn
+    end
+end
+
+function W.SetFont(fontString, size, flags)
+    trackedFonts[fontString] = { size = size, flags = flags }
+    applyTextFont(fontString, size, flags)
+end
+
+function W.Text(parent, size, color, justify)
+    local fs = parent:CreateFontString(nil, "OVERLAY")
+    W.SetFont(fs, size or 12)
+    fs:SetTextColor(unpack(color or Theme.text))
+    fs:SetJustifyH(justify or "LEFT")
+    fs:SetWordWrap(false)
+    return fs
+end
+
+function W.Line(parent, color)
+    local line = parent:CreateTexture(nil, "ARTWORK")
+    line:SetColorTexture(unpack(color or Theme.hairline))
+    line:SetHeight(W.PixelSize(parent))
+    disablePixelSnap(line)
+    return line
+end
+
+local PANEL_STYLES = {
+    inset = { bg = "inset", border = "border", eui = { inset = true } },
+    raised = { bg = "bgRaised", border = "border", eui = {} },
+    input = { bg = "input", border = "border" },
+}
+
+function W.Panel(parent, styleOrBg, borderColor, frameName)
+    local frame = CreateFrame("Frame", frameName, parent)
+    local bgFrame = CreateFrame("Frame", nil, frame)
+    bgFrame:SetAllPoints()
+    if frame.GetFrameLevel and bgFrame.SetFrameLevel then
+        bgFrame:SetFrameLevel(frame:GetFrameLevel() or 0)
+    end
+    frame.bgFrame = bgFrame
+
+    local spec = type(styleOrBg) == "string" and PANEL_STYLES[styleOrBg] or nil
+    local S = Theme.skin
+    if S and spec and spec.eui and not borderColor then
+        S.Panel(bgFrame, spec.eui)
+    else
+        local fill = (spec and Theme[spec.bg])
+            or (type(styleOrBg) == "table" and styleOrBg)
+            or Theme.bgRaised
+        local edge = borderColor or (spec and Theme[spec.border]) or Theme.border
+        bgFrame.bg = makeSolid(bgFrame, "BACKGROUND", fill, -6)
+        bgFrame.border = W.Border(bgFrame, edge, "BORDER", -7)
+    end
+
+    function frame:SetBorderColor(r, g, b, a)
+        setBorderColor(bgFrame, r, g, b, a)
+    end
+    return frame
+end
+
+function W.Button(parent, label, width, height, onClick)
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetSize(width or 60, height or 22)
+    btn.bg = makeSolid(btn, "BACKGROUND", Theme.bgRaised, -4)
+    btn.border = W.Border(btn, Theme.borderControl, "BORDER", -3)
+    btn.label = W.Text(btn, 11, Theme.text, "CENTER")
+    btn.label:SetPoint("CENTER")
+    btn.label:SetText(label or "")
+
+    btn:SetScript("OnEnter", function(self)
+        self.bg:SetColorTexture(unpack(Theme.bgHover))
+        self.border:SetColor(Theme.accent)
+    end)
+    btn:SetScript("OnLeave", function(self)
+        self.bg:SetColorTexture(unpack(Theme.bgRaised))
+        self.border:SetColor(Theme.borderControl)
+    end)
+    if onClick then
+        btn:SetScript("OnClick", onClick)
+    end
+    return btn
+end
+
+function W.HeaderButton(parent, label, size, onClick)
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetSize(size or 18, size or 18)
+    btn.hover = makeSolid(btn, "BACKGROUND", Theme.hoverWash, -2)
+    btn.hover:Hide()
+    btn.label = W.Text(btn, 11, Theme.muted, "CENTER")
+    btn.label:SetPoint("CENTER")
+    btn.label:SetText(label or "")
+
+    btn:SetScript("OnEnter", function(self)
+        self.hover:Show()
+        self.label:SetTextColor(unpack(Theme.text))
+    end)
+    btn:SetScript("OnLeave", function(self)
+        self.hover:Hide()
+        self.label:SetTextColor(unpack(Theme.muted))
+    end)
+    if onClick then
+        btn:SetScript("OnClick", onClick)
+    end
+    return btn
+end
+
+function W.CloseButton(parent, size, onClick)
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetSize(size or 18, size or 18)
+    btn.hover = makeSolid(btn, "BACKGROUND", Theme.hoverWash, -2)
+    btn.hover:Hide()
+    if hasAtlas(CLOSE_ATLAS) then
+        local glyph = btn:CreateTexture(nil, "OVERLAY")
+        glyph:SetAtlas(CLOSE_ATLAS, false)
+        glyph:SetSize(10, 10)
+        glyph:SetPoint("CENTER")
+        glyph:SetVertexColor(1, 1, 1, 0.55)
+        btn.glyph = glyph
+        btn:SetScript("OnEnter", function(self)
+            self.hover:Show()
+            self.glyph:SetVertexColor(1, 1, 1, 0.95)
+        end)
+        btn:SetScript("OnLeave", function(self)
+            self.hover:Hide()
+            self.glyph:SetVertexColor(1, 1, 1, 0.55)
+        end)
+    else
+        btn.label = W.Text(btn, 11, Theme.muted, "CENTER")
+        btn.label:SetPoint("CENTER")
+        btn.label:SetText("x")
+        btn:SetScript("OnEnter", function(self)
+            self.hover:Show()
+            self.label:SetTextColor(unpack(Theme.text))
+        end)
+        btn:SetScript("OnLeave", function(self)
+            self.hover:Hide()
+            self.label:SetTextColor(unpack(Theme.muted))
+        end)
+    end
+    if onClick then
+        btn:SetScript("OnClick", onClick)
+    end
+    return btn
+end
+
+-- Flat 13x13 checkbox matching EllesmereUI's crisp check box aesthetic.
+function W.Checkbox(parent, size, onClick)
+    local boxSize = size or 13
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetSize(boxSize, boxSize)
+    btn.bg = makeSolid(btn, "BACKGROUND", Theme.input, -2)
+    btn.border = W.Border(btn, Theme.borderControl, "BORDER", -1)
+
+    local fill = btn:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("TOPLEFT", 2, -2)
+    fill:SetPoint("BOTTOMRIGHT", -2, 2)
+    fill:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.95)
+    fill:Hide()
+    btn.fill = fill
+
+    btn.checked = false
+    function btn:SetChecked(checked)
+        self.checked = checked == true
+        if self.checked then
+            local c = Theme.done
+            self.fill:SetColorTexture(c[1], c[2], c[3], 0.92)
+            self.fill:Show()
+            self.border:SetColor(c[1], c[2], c[3], 0.85)
+        else
+            self.fill:Hide()
+            self.border:SetColor(Theme.borderControl)
+        end
+    end
+
+    btn:SetScript("OnEnter", function(self)
+        self.border:SetColor(Theme.accent)
+    end)
+    btn:SetScript("OnLeave", function(self)
+        if self.checked then
+            local c = Theme.done
+            self.border:SetColor(c[1], c[2], c[3], 0.85)
+        else
+            self.border:SetColor(Theme.borderControl)
+        end
+    end)
+    if onClick then
+        btn:SetScript("OnClick", onClick)
+    end
+    return btn
+end
+
+-- Flat labeled checkbox row (for Settings).
+function W.SettingCheckbox(parent, label, onChange)
+    local row = CreateFrame("Button", nil, parent)
+    row:SetHeight(22)
+    local box = W.Checkbox(row, 14)
+    box:SetPoint("LEFT", 0, 0)
+    box:EnableMouse(false)
+
+    local text = W.Text(row, 12, Theme.text)
+    text:SetPoint("LEFT", box, "RIGHT", 8, 0)
+    text:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+    text:SetText(label or "")
+
+    row.box = box
+    row.text = text
+    function row:SetChecked(v)
+        box:SetChecked(v)
+    end
+    function row:GetChecked()
+        return box.checked
+    end
+    row:SetScript("OnEnter", function()
+        box.border:SetColor(Theme.accent)
+    end)
+    row:SetScript("OnLeave", function()
+        box:SetChecked(box.checked)
+    end)
+    row:SetScript("OnClick", function(self)
+        local nextVal = not box.checked
+        box:SetChecked(nextVal)
+        if onChange then
+            onChange(nextVal)
+        end
+    end)
+    return row
+end
+
+-- Flat horizontal slider (for Settings).
+function W.Slider(parent, label, minVal, maxVal, step, formatFn, onChange)
+    local holder = CreateFrame("Frame", nil, parent)
+    holder:SetHeight(38)
+
+    local title = W.Text(holder, 11, Theme.muted)
+    title:SetPoint("TOPLEFT", 0, 0)
+    title:SetText(label or "")
+
+    local valText = W.Text(holder, 11, Theme.text, "RIGHT")
+    valText:SetPoint("TOPRIGHT", 0, 0)
+
+    local track = CreateFrame("Frame", nil, holder)
+    track:SetHeight(6)
+    track:SetPoint("TOPLEFT", 0, -18)
+    track:SetPoint("TOPRIGHT", 0, -18)
+    track.bg = makeSolid(track, "BACKGROUND", Theme.input, -2)
+    track.border = W.Border(track, Theme.borderControl, "BORDER", -1)
+
+    local fill = track:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("TOPLEFT", 1, -1)
+    fill:SetPoint("BOTTOMLEFT", 1, 1)
+    fill:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.85)
+    fill:SetWidth(1)
+
+    local slider = CreateFrame("Slider", nil, track)
+    slider:SetAllPoints()
+    slider:SetOrientation("HORIZONTAL")
+    slider:SetMinMaxValues(minVal, maxVal)
+    slider:SetValueStep(step or 1)
+    if slider.SetObeyStepOnDrag then
+        slider:SetObeyStepOnDrag(true)
+    end
+    local thumb = slider:CreateTexture(nil, "OVERLAY")
+    thumb:SetSize(10, 14)
+    thumb:SetColorTexture(1, 1, 1, 0.92)
+    slider:SetThumbTexture(thumb)
+
+    local function syncVisual(v)
+        local span = maxVal - minVal
+        local frac = span > 0 and ((v - minVal) / span) or 0
+        local tw = track:GetWidth() or 180
+        fill:SetWidth(math.max(1, math.floor((tw - 2) * frac + 0.5)))
+        fill:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.85)
+        valText:SetText(formatFn and formatFn(v) or tostring(v))
+    end
+
+    slider:SetScript("OnValueChanged", function(_, v)
+        if step and step >= 1 then
+            v = math.floor(v + 0.5)
+        elseif step and step > 0 then
+            v = math.floor(v / step + 0.5) * step
+        end
+        syncVisual(v)
+        if holder._ready and onChange then
+            onChange(v)
+        end
+    end)
+    track:HookScript("OnSizeChanged", function()
+        syncVisual(slider:GetValue() or minVal)
+    end)
+
+    W.TrackAccent(function()
+        syncVisual(slider:GetValue() or minVal)
+    end)
+
+    function holder:SetValue(v)
+        holder._ready = false
+        slider:SetValue(v)
+        syncVisual(v)
+        holder._ready = true
+    end
+    holder._ready = true
+    return holder
+end
+
+-- Slim trackless scrollbar matching EllesmereUI's 4px translucent thumb.
+function W.ScrollBar(parent, onScroll)
+    local track = CreateFrame("Frame", nil, parent)
+    track:SetWidth(SCROLL_TRACK_WIDTH)
+    track:EnableMouse(true)
+
+    local thumb = CreateFrame("Button", nil, track)
+    thumb:SetWidth(SCROLL_THUMB_WIDTH)
+    thumb:SetPoint("TOP", track, "TOP", 0, 0)
+    thumb.tex = thumb:CreateTexture(nil, "ARTWORK")
+    thumb.tex:SetAllPoints()
+    thumb.tex:SetColorTexture(1, 1, 1, 0.25)
+
+    local state = { offset = 0, maxOffset = 0, viewHeight = 1, contentHeight = 1 }
+    local dragging = false
+    local dragStartY, dragStartOffset = 0, 0
+
+    local function updateThumb()
+        local th = track:GetHeight() or 0
+        if state.maxOffset <= 0 or th <= 0 then
+            track:Hide()
+            return
+        end
+        track:Show()
+        local ratio = math.min(1, state.viewHeight / math.max(1, state.contentHeight))
+        local thumbH = math.max(SCROLL_MIN_THUMB, math.floor(th * ratio + 0.5))
+        local travel = math.max(1, th - thumbH)
+        local y = math.floor((state.offset / state.maxOffset) * travel + 0.5)
+        thumb:SetHeight(thumbH)
+        thumb:ClearAllPoints()
+        thumb:SetPoint("TOP", track, "TOP", 0, -y)
+    end
+
+    thumb:SetScript("OnEnter", function()
+        thumb.tex:SetColorTexture(1, 1, 1, 0.45)
+    end)
+    thumb:SetScript("OnLeave", function()
+        if not dragging then
+            thumb.tex:SetColorTexture(1, 1, 1, 0.25)
+        end
+    end)
+    thumb:SetScript("OnMouseDown", function(_, button)
+        if button ~= "LeftButton" or state.maxOffset <= 0 then
+            return
+        end
+        dragging = true
+        local _, cy = GetCursorPosition()
+        dragStartY = cy / (track:GetEffectiveScale() or 1)
+        dragStartOffset = state.offset
+        thumb:SetScript("OnUpdate", function()
+            if not dragging then
+                thumb:SetScript("OnUpdate", nil)
+                return
+            end
+            local _, nowY = GetCursorPosition()
+            local dy = dragStartY - (nowY / (track:GetEffectiveScale() or 1))
+            local th = track:GetHeight() or 1
+            local travel = math.max(1, th - (thumb:GetHeight() or SCROLL_MIN_THUMB))
+            local nextOff = ns.Clamp(dragStartOffset + (dy / travel) * state.maxOffset, 0, state.maxOffset)
+            if nextOff ~= state.offset then
+                state.offset = nextOff
+                updateThumb()
+                if onScroll then
+                    onScroll(nextOff)
+                end
+            end
+        end)
+    end)
+    thumb:SetScript("OnMouseUp", function()
+        dragging = false
+        thumb:SetScript("OnUpdate", nil)
+        thumb.tex:SetColorTexture(1, 1, 1, 0.25)
+    end)
+
+    function track:SetRange(viewH, contentH, offset)
+        state.viewHeight = viewH or 1
+        state.contentHeight = contentH or 1
+        state.maxOffset = math.max(0, state.contentHeight - state.viewHeight)
+        state.offset = ns.Clamp(offset or state.offset, 0, state.maxOffset)
+        updateThumb()
+        return state.offset, state.maxOffset
+    end
+
+    function track:GetOffset()
+        return state.offset, state.maxOffset
+    end
+
+    track.thumb = thumb
+    return track
+end
+
+function W.CropIcon(tex)
+    tex:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+end
+
+-- Builds a clean flat window shell with header bar, title, close button, and drag-move.
+function W.Window(name, width, height, titleText)
+    local win = W.Panel(UIParent, Theme.bg, Theme.border, name)
+    win:SetSize(width, height)
+    win:SetFrameStrata("DIALOG")
+    win:SetClampedToScreen(true)
+    win:SetMovable(true)
+    win:EnableMouse(true)
+
+    local header = CreateFrame("Frame", nil, win)
+    header:SetHeight(W.TITLE_BAR_HEIGHT)
+    header:SetPoint("TOPLEFT", 1, -1)
+    header:SetPoint("TOPRIGHT", -1, -1)
+    header.bg = makeSolid(header, "BACKGROUND", Theme.barBg, -2)
+    header:EnableMouse(true)
+    header:RegisterForDrag("LeftButton")
+    header:SetScript("OnDragStart", function() win:StartMoving() end)
+    header:SetScript("OnDragStop", function() win:StopMovingOrSizing() end)
+
+    local title = W.Text(header, 12, Theme.text)
+    title:SetPoint("LEFT", 10, 0)
+    title:SetText(titleText or name or "")
+
+    local close = W.CloseButton(header, 18, function() win:Hide() end)
+    close:SetPoint("RIGHT", -4, 0)
+
+    local div = W.Line(win, Theme.hairline)
+    div:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, 0)
+    div:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, 0)
+
+    win.header = header
+    win.title = title
+    win.close = close
+    return win
+end

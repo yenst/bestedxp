@@ -1,0 +1,661 @@
+-- Mocked WoW Forever (16001) + RXPGuides + EllesmereUI smoke tests for BestedXP.
+-- Loads every file strictly in BestedXP.toc order.
+
+local passed = 0
+local function check(cond, msg)
+    if not cond then
+        error("SMOKE FAIL: " .. tostring(msg), 2)
+    end
+    passed = passed + 1
+end
+
+-- Minimal WoW Frame/Texture/FontString mock ---------------------------------
+
+local allFrames = {}
+local pendingTimers = {}
+local inCombat = false
+
+local function makeTexture()
+    local t = { _shown = true, _alpha = 1, _rot = 0, _tex = nil }
+    function t:SetColorTexture(r, g, b, a) self._color = { r, g, b, a } end
+    function t:SetTexture(path) self._tex = path end
+    function t:GetTexture() return self._tex end
+    function t:SetAtlas(a) self._atlas = a end
+    function t:SetVertexColor(r, g, b, a) self._vc = { r, g, b, a } end
+    function t:SetTexCoord(...) self._tc = { ... } end
+    function t:SetRotation(r) self._rot = r; self._rotCalls = (self._rotCalls or 0) + 1 end
+    function t:SetAllPoints() end
+    function t:ClearAllPoints() end
+    function t:SetPoint(...) end
+    function t:SetSize(w, h) self._w, self._h = w, h end
+    function t:SetWidth(w) self._w = w end
+    function t:SetHeight(h) self._h = h end
+    function t:GetWidth() return self._w or 16 end
+    function t:GetHeight() return self._h or 16 end
+    function t:Show() self._shown = true end
+    function t:Hide() self._shown = false end
+    function t:IsShown() return self._shown end
+    function t:SetShown(v) self._shown = v == true end
+    function t:SetSnapToPixelGrid() end
+    function t:SetTexelSnappingBias() end
+    return t
+end
+
+local function makeFontString()
+    local fs = { _text = "", _shown = true, _w = 180 }
+    function fs:SetFont(f, sz, fl) self._font, self._size, self._flags = f, sz, fl end
+    function fs:GetFont() return self._font, self._size, self._flags end
+    function fs:SetTextColor(r, g, b, a) self._color = { r, g, b, a } end
+    function fs:SetJustifyH(j) self._jh = j end
+    function fs:SetJustifyV(j) self._jv = j end
+    function fs:SetWordWrap(v) self._wrap = v end
+    function fs:SetShadowOffset() end
+    function fs:SetShadowColor() end
+    function fs:SetText(s) self._text = tostring(s or ""); self._setTextCalls = (self._setTextCalls or 0) + 1 end
+    function fs:SetFormattedText(fmt, ...) self._text = string.format(fmt, ...); self._fmtCalls = (self._fmtCalls or 0) + 1 end
+    function fs:GetText() return self._text end
+    function fs:GetStringHeight() return 14 end
+    function fs:GetStringWidth() return #self._text * 6 end
+    function fs:SetWidth(w) self._w = w end
+    function fs:ClearAllPoints() end
+    function fs:SetPoint(...) end
+    function fs:Show() self._shown = true end
+    function fs:Hide() self._shown = false end
+    function fs:IsShown() return self._shown end
+    return fs
+end
+
+local function makeFrame(ftype, name, parent, template)
+    local f = {
+        _type = ftype,
+        _name = name,
+        _parent = parent,
+        _template = template,
+        _shown = true,
+        _alpha = 1,
+        _scale = 1,
+        _w = 200,
+        _h = 200,
+        _scripts = {},
+        _hooks = {},
+        _events = {},
+        _attrs = {},
+        _points = {},
+    }
+    if name then
+        _G[name] = f
+    end
+    function f:CreateTexture() return makeTexture() end
+    function f:CreateFontString() return makeFontString() end
+    function f:SetSize(w, h) self._w, self._h = w, h end
+    function f:SetWidth(w) self._w = w end
+    function f:SetHeight(h) self._h = h end
+    function f:GetWidth() return self._w end
+    function f:GetHeight() return self._h end
+    function f:GetLeft() return 100 end
+    function f:GetTop() return 600 end
+    function f:SetScale(s) self._scale = s end
+    function f:GetScale() return self._scale end
+    function f:GetEffectiveScale() return self._scale end
+    function f:SetAlpha(a) self._alpha = a end
+    function f:GetAlpha() return self._alpha end
+    function f:SetFrameStrata(s) self._strata = s end
+    function f:SetFrameLevel(l) self._level = l end
+    function f:GetFrameLevel() return self._level or 1 end
+    function f:SetClampedToScreen(v) self._clamped = v end
+    function f:SetClipsChildren(v) self._clips = v end
+    function f:SetMovable(v) self._movable = v end
+    function f:EnableMouse(v) self._mouse = v end
+    function f:EnableMouseWheel(v) self._wheel = v end
+    function f:RegisterForDrag(...) self._drag = { ... } end
+    function f:RegisterForClicks(...) self._clicks = { ... } end
+    function f:StartMoving() end
+    function f:StopMovingOrSizing() end
+    function f:ClearAllPoints() self._points = {} end
+    function f:SetPoint(p, rel, rp, x, y) self._points[1] = { p, rel, rp, x, y } end
+    function f:GetPoint(i)
+        local pt = self._points[i or 1]
+        if pt then return pt[1], pt[2], pt[3], pt[4], pt[5] end
+    end
+    function f:SetAllPoints() end
+    function f:GetParent() return self._parent end
+    function f:Show()
+        self._shown = true
+        if self._scripts.OnShow then self._scripts.OnShow(self) end
+        if self._hooks.OnShow then
+            for i = 1, #self._hooks.OnShow do self._hooks.OnShow[i](self) end
+        end
+    end
+    function f:Hide()
+        self._shown = false
+        if self._scripts.OnHide then self._scripts.OnHide(self) end
+    end
+    function f:IsShown() return self._shown end
+    function f:SetShown(v) if v then self:Show() else self:Hide() end end
+    function f:SetScript(ev, fn) self._scripts[ev] = fn end
+    function f:GetScript(ev) return self._scripts[ev] end
+    function f:HookScript(ev, fn)
+        self._hooks[ev] = self._hooks[ev] or {}
+        self._hooks[ev][#self._hooks[ev] + 1] = fn
+    end
+    function f:RegisterEvent(ev) self._events[ev] = true end
+    function f:UnregisterEvent(ev) self._events[ev] = nil end
+    function f:SetAttribute(k, v) self._attrs[k] = v end
+    function f:GetAttribute(k) return self._attrs[k] end
+    -- EditBox / Slider / Cooldown extras
+    function f:SetAutoFocus() end
+    function f:ClearFocus() end
+    function f:SetFont(p, sz, fl) self._font, self._fontSize, self._fontFlags = p, sz, fl end
+    function f:GetFont() return self._font, self._fontSize, self._fontFlags end
+    function f:SetTextColor(r, g, b, a) self._textColor = { r, g, b, a } end
+    function f:SetText(s) self._text = tostring(s or "") end
+    function f:GetText() return self._text or "" end
+    function f:SetOrientation() end
+    function f:SetMinMaxValues(lo, hi) self._lo, self._hi = lo, hi end
+    function f:SetValueStep(st) self._step = st end
+    function f:SetObeyStepOnDrag() end
+    function f:SetThumbTexture(t) self._thumb = t end
+    function f:SetValue(v)
+        self._val = v
+        if self._scripts.OnValueChanged then self._scripts.OnValueChanged(self, v) end
+    end
+    function f:GetValue() return self._val or self._lo or 0 end
+    function f:SetCooldown(start, dur) self._cdStart, self._cdDur = start, dur end
+    function f:Clear() self._cdStart, self._cdDur = nil, nil end
+    allFrames[#allFrames + 1] = f
+    return f
+end
+
+-- WoW Globals ---------------------------------------------------------------
+
+_G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+_G.UIParent = makeFrame("Frame", "UIParent")
+_G.UIParent._h = 1080
+_G.UIParent.GetTop = function() return 1080 end
+_G.UISpecialFrames = {}
+_G.UnitIsGhost = function() return false end
+_G.UnitLevel = function() return 10 end
+_G.RXPCData = { stepSkip = {}, completedWaypoints = {} }
+_G.IsShiftKeyDown = function() return false end
+_G.CreateFrame = makeFrame
+_G.GetPhysicalScreenSize = function() return 1920, 1080 end
+_G.GetCursorPosition = function() return 500, 500 end
+_G.InCombatLockdown = function() return inCombat end
+_G.GetPlayerFacing = function() return 0 end
+_G.Enum = {
+    AddOnProfilerMetric = {
+        SessionAverageTime = 1,
+        RecentAverageTime = 2,
+        EncounterAverageTime = 3,
+        PeakTime = 4,
+        CountTimeOver5Ms = 5,
+    },
+}
+_G.C_AddOnProfiler = {
+    GetAddOnMetric = function(name, metric)
+        if name == "RXPGuides" then
+            return metric == 4 and 45.2 or 0.03
+        end
+        return metric == 4 and 1.2 or 0.0
+    end,
+}
+_G.UpdateAddOnMemoryUsage = function() end
+_G.GetAddOnMemoryUsage = function() return 42.5 end
+_G.SlashCmdList = {}
+_G.DEFAULT_CHAT_FRAME = { messages = {}, AddMessage = function(self, m) self.messages[#self.messages + 1] = m end }
+_G.GameTooltip = {
+    IsForbidden = function() return false end,
+    SetOwner = function(self, o) self._owner = o end,
+    GetOwner = function(self) return self._owner end,
+    ClearLines = function() end,
+    AddLine = function() end,
+    SetText = function() end,
+    SetBagItem = function() end,
+    SetItemByID = function() end,
+    SetSpellByID = function() end,
+    Show = function(self) self._shown = true end,
+    Hide = function(self) self._shown = false end,
+}
+
+local newTickers = {}
+_G.C_Timer = {
+    After = function(delay, fn)
+        pendingTimers[#pendingTimers + 1] = { delay = delay, fn = fn }
+    end,
+    NewTicker = function(interval, fn)
+        local t = { interval = interval, fn = fn, cancelled = false }
+        function t:Cancel() self.cancelled = true end
+        newTickers[#newTickers + 1] = t
+        return t
+    end,
+}
+
+local function flushTimers()
+    local safety = 0
+    while #pendingTimers > 0 and safety < 20 do
+        safety = safety + 1
+        local batch = pendingTimers
+        pendingTimers = {}
+        for i = 1, #batch do
+            batch[i].fn()
+        end
+    end
+end
+
+_G.C_AddOns = {
+    IsAddOnLoaded = function(name)
+        return name == "EllesmereUI" or name == "RXPGuides"
+    end,
+}
+
+_G.C_Container = {
+    GetContainerNumSlots = function(bag) return bag == 0 and 4 or 0 end,
+    GetContainerItemID = function(bag, slot) return (bag == 0 and slot == 1) and 6948 or nil end,
+    GetContainerItemCooldown = function() return 100, 60, 1 end,
+}
+_G.C_Item = {
+    GetItemInfo = function(id)
+        if id == 6948 then
+            return "Hearthstone", nil, 1, 1, 1, "Misc", "Misc", 1, "", 134414
+        end
+    end,
+    GetItemCount = function(id) return id == 6948 and 1 or 0 end,
+}
+_G.GetInventoryItemID = function() return nil end
+_G.INVSLOT_LAST_EQUIPPED = 19
+_G.BACKPACK_CONTAINER = 0
+_G.NUM_BAG_FRAMES = 4
+
+_G.Settings = {
+    categories = {},
+    RegisterCanvasLayoutCategory = function(panel, name) return { panel = panel, name = name } end,
+    RegisterAddOnCategory = function(cat) _G.Settings.categories[#_G.Settings.categories + 1] = cat end,
+}
+
+-- Mock EllesmereUI ----------------------------------------------------------
+
+local unlockElements = {}
+local unlockListeners = {}
+local skinCallback = nil
+local looksChangedCb = nil
+local currentAccent = { 0.12, 0.85, 0.65 }
+
+_G.EllesmereUI = {
+    ELLESMERE_GREEN = { r = 0.12, g = 0.85, b = 0.65 },
+    RegisterSkin = function(name, cb)
+        if name == "BestedXP" then
+            skinCallback = cb
+        end
+    end,
+    MakeUnlockElement = function(spec) return spec end,
+    RegisterUnlockElements = function(_, elems)
+        for i = 1, #elems do
+            unlockElements[elems[i].key] = elems[i]
+        end
+    end,
+    RegisterUnlockModeListener = function(_, _, fn)
+        unlockListeners[#unlockListeners + 1] = fn
+    end,
+}
+
+-- Mock RXPGuides + HereBeDragons --------------------------------------------
+
+local function makeMockModule()
+    local m = { _unregEvents = false, _disabled = false }
+    function m:UnregisterAllEvents() self._unregEvents = true end
+    function m:UnregisterAllMessages() self._unregMsgs = true end
+    function m:CancelAllTimers() self._cancelledTimers = true end
+    function m:Disable() self._disabled = true end
+    return m
+end
+
+local tickerCancelled = false
+local targetingMod = makeMockModule()
+targetingMod.ticker = { Cancel = function() tickerCancelled = true end }
+targetingMod.UpdateEnemyList = function() error("should be stubbed") end
+
+local invMod = makeMockModule()
+invMod.DeleteJunkFrame = makeFrame("Frame", "RXPDeleteJunkFrame")
+invMod.DeleteJunkFrame:SetScript("OnUpdate", function() end)
+
+local upgradesMod = makeMockModule()
+upgradesMod.AH = makeMockModule()
+
+local trackerMod = makeMockModule()
+trackerMod.window = { frame = makeFrame("Frame", "RXPTrackerWin") }
+
+local commsMod = makeMockModule()
+commsMod.PrettyPrint = function() end
+local talentsMod = makeMockModule()
+local tipsMod = makeMockModule()
+local vendorMod = makeMockModule()
+
+local sampleGuide = {
+    key = "Forever|1-6 Northshire",
+    group = "RestedXP Forever Guide (A)",
+    name = "1-6 Northshire",
+    displayname = "1-6 Northshire",
+    steps = {
+        {
+            index = 1,
+            active = true,
+            title = "Start Northshire",
+            elements = {
+                { text = "Talk to |cRXP_FRIENDLY_Deputy Willem|r", textOnly = true },
+                { text = "Accept A Threat Within", completed = false, skip = false, tag = "accept" },
+            },
+        },
+        {
+            index = 2,
+            title = "Kill Kobolds",
+            elements = {
+                { text = "Kill |cRXP_ENEMY_Kobold Vermin|r", completed = false, skip = false },
+            },
+        },
+    },
+}
+
+local legacyFrame = makeFrame("Frame", "RXPFrame")
+legacyFrame:Hide()
+legacyFrame.BottomFrame = makeFrame("Frame", "RXPFrame_bottomFrame", legacyFrame)
+legacyFrame.BottomFrame.UpdateFrame = function() end
+legacyFrame.BottomFrame.StepScroll = function() end
+legacyFrame.GuideName = makeFrame("Frame", "RXPFrameGuideName", legacyFrame)
+legacyFrame.CurrentStepFrame = makeFrame("Frame", "RXPCurrentStepFrame", legacyFrame)
+legacyFrame.CurrentStepFrame:Hide()
+legacyFrame.CurrentStepFrame.UpdateText = function() end
+legacyFrame.activeSteps = { sampleGuide.steps[1] }
+
+local rxpArrow = makeFrame("Frame", "RXPG_ARROW")
+rxpArrow.texture = makeTexture()
+rxpArrow.text = makeFontString()
+rxpArrow:SetScript("OnUpdate", function() end)
+rxpArrow.element = { wx = 100, wy = 200, title = "Go to |cRXP_FRIENDLY_Willem|r", step = sampleGuide.steps[1] }
+
+_G.RXPItemFrame = makeFrame("Frame", "RXPItemFrame")
+_G.RXPTargetFrame = makeFrame("Frame", "RXPTargetFrame")
+_G.RXPV2GuideWindow = { frame = makeFrame("Frame", "RXPV2GuideWindowFrame") }
+
+local stepCompletionCalls = 0
+local mapUpdateCalls = 0
+local loadedGuideArg = nil
+
+local legacyTickerCancelled = false
+local gotoStepCalls = 0
+local windowUpdateCalls = 0
+local mockRXP
+mockRXP = {
+    isHidden = true,
+    functions = {
+        accept = function(el, ev)
+            if ev == "WindowUpdate" then
+                windowUpdateCalls = windowUpdateCalls + 1
+                el.requestFromServer = false
+            end
+        end,
+    },
+    RXPFrame = legacyFrame,
+    arrowFrame = rxpArrow,
+    activeItemWindow = makeFrame("Frame"),
+    currentGuide = sampleGuide,
+    guides = { sampleGuide },
+    guideList = { ["RestedXP Forever Guide (A)"] = { ["1-6 Northshire"] = sampleGuide } },
+    activeItems = { [6948] = true },
+    activeSpells = { [1234] = "p" },
+    activeMacros = { ["134400:Wave"] = "/wave" },
+    icons = { accept = "|T132049:0|t" },
+    hideArrow = false,
+    activeWaypoints = { rxpArrow.element },
+    updateBottomFrame = true,
+    tickers = {
+        legacy = { Cancel = function() legacyTickerCancelled = true end },
+        SetupTickerLoops = function() error("SetupTickerLoops should be stubbed") end,
+    },
+    LegacyUpdateLoop = function() error("LegacyUpdateLoop should be replaced") end,
+    UpdateGotoSteps = function() gotoStepCalls = gotoStepCalls + 1 end,
+    v2 = {
+        IsEnabled = function() return true end,
+        events = makeMockModule(),
+        UpdateGuideWindow = function() error("v2 should be suppressed") end,
+    },
+    targeting = targetingMod,
+    inventoryManager = invMod,
+    itemUpgrades = upgradesMod,
+    tracker = trackerMod,
+    comms = commsMod,
+    talents = talentsMod,
+    tips = tipsMod,
+    VendorTreasures = vendorMod,
+    GetGuideProgress = function() return 1 end,
+    GetGuideName = function(g) return g.displayname or g.name end,
+    IsPlayerSpell = function() return true end,
+    GetSpellInfo = function() return "Frost Armor", nil, 135843 end,
+    GetSpellCooldown = function() return 0, 0, 1 end,
+    GetItemCooldown = function() return 0, 0, 1 end,
+    UpdateStepCompletion = function() stepCompletionCalls = stepCompletionCalls + 1 end,
+    UpdateMap = function() mapUpdateCalls = mapUpdateCalls + 1 end,
+    UpdateArrowData = function() end,
+    UpdateItemFrame = function() end,
+    SetStep = function(n)
+        mockRXP._lastSetStep = n
+        legacyFrame.activeSteps = { sampleGuide.steps[n] or sampleGuide.steps[1] }
+    end,
+    LoadGuideTable = function(_, grp, name)
+        loadedGuideArg = grp .. "|" .. name
+    end,
+    RegisterMessage = function() end,
+}
+
+local playerX, playerY = 0, 0
+local mockHBD = {
+    GetPlayerWorldPosition = function() return playerX, playerY, 0 end,
+    GetWorldVector = function(_, _, _, wx, wy)
+        local dx, dy = wx - playerX, wy - playerY
+        local dist = math.sqrt(dx * dx + dy * dy)
+        local angle = math.atan2(dy, dx)
+        return angle, dist
+    end,
+}
+
+_G.LibStub = setmetatable({}, {
+    __call = function(_, lib)
+        if lib == "AceAddon-3.0" then
+            return { GetAddon = function(_, name) return name == "RXPGuides" and mockRXP or nil end }
+        elseif lib == "HereBeDragons-2.0" then
+            return mockHBD
+        end
+    end,
+})
+
+-- Load files strictly in BestedXP.toc order ---------------------------------
+
+local ns = {}
+local tocFiles = {}
+for line in io.lines("BestedXP.toc") do
+    local trimmed = line:match("^%s*(.-)%s*$")
+    if trimmed ~= "" and not trimmed:match("^#") then
+        tocFiles[#tocFiles + 1] = trimmed:gsub("\\", "/")
+    end
+end
+check(#tocFiles == 9, "BestedXP.toc lists 9 Lua files")
+
+for i = 1, #tocFiles do
+    local chunk = assert(loadfile(tocFiles[i]))
+    chunk("BestedXP", ns)
+end
+
+-- Fire EllesmereUI skin callback
+check(type(skinCallback) == "function", "registered with EllesmereUI.RegisterSkin")
+skinCallback({
+    GetAccentColor = function() return currentAccent[1], currentAccent[2], currentAccent[3] end,
+    GetFont = function() return "Fonts\\CUSTOM.TTF", "OUTLINE" end,
+    OnLooksChanged = function(cb) looksChangedCb = cb end,
+})
+
+-- Simulate PLAYER_LOGIN (still on loading screen -> headless ticker must stay paused)
+local eventFrame = allFrames[#allFrames]
+local onEvent = eventFrame:GetScript("OnEvent")
+check(type(onEvent) == "function", "Core event handler registered")
+onEvent(eventFrame, "PLAYER_LOGIN")
+flushTimers()
+check(ns.Killer.inWorld == false, "inWorld stays false before PLAYER_ENTERING_WORLD")
+newTickers[1].fn()
+check(mockRXP.updateBottomFrame == true, "headless ticker does NOT run during loading screen")
+onEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+flushTimers()
+check(ns.Killer.inWorld == true, "inWorld becomes true on PLAYER_ENTERING_WORLD")
+
+-- 1. Verify Module Killer & UI Suppression ----------------------------------
+check(ns.Killer.attached == true, "Killer attached to RXPGuides")
+check(ns.Killer.uiSuppressed == true, "RXP UI marked suppressed")
+check(mockRXP.v2:IsEnabled() == false, "RXP V2 UI force-disabled")
+check(_G.RXPV2GuideWindow.frame:IsShown() == false, "RXP V2 window hidden")
+check(legacyFrame:IsShown() == true, "legacy RXPFrame stays logically shown so RXP.isHidden stays false")
+check(legacyFrame.CurrentStepFrame:IsShown() == true, "legacy CurrentStepFrame stays logically shown so child element OnUpdates fire")
+check(mockRXP.isHidden == false, "Killer clears rxp.isHidden so RXP auto-skip/completion runs")
+check(legacyFrame:GetAlpha() == 0, "legacy RXPFrame invisible (alpha=0)")
+check(legacyFrame.BottomFrame:IsShown() == false, "legacy BottomFrame hidden")
+check(rxpArrow:GetScript("OnUpdate") == nil, "RXP unthrottled arrow OnUpdate stripped")
+check(_G.RXPItemFrame:IsShown() == false, "RXPItemFrame hidden")
+check(tickerCancelled == true, "Targeting proximity ticker cancelled")
+check(targetingMod._unregEvents == true, "Targeting events unregistered")
+check(_G.UIParent._events["ADDON_ACTION_FORBIDDEN"] == true, "ADDON_ACTION_FORBIDDEN restored on UIParent")
+check(invMod._unregEvents == true and invMod.DeleteJunkFrame:GetScript("OnUpdate") == nil, "InventoryManager killed")
+check(upgradesMod._unregEvents == true and upgradesMod.AH._unregEvents == true, "ItemUpgrades + AH killed")
+check(trackerMod._unregEvents == true and trackerMod.window.frame:IsShown() == false, "LevelingTracker killed")
+check(commsMod._unregEvents == true, "Communications killed")
+check(talentsMod._unregEvents == true, "Talents killed")
+check(tipsMod._unregEvents == true, "Tips killed")
+check(vendorMod._unregEvents == true, "VendorTreasures killed")
+check(ns.Killer.killedCount == 8, "all 8 sidecar modules killed (got " .. tostring(ns.Killer.killedCount) .. ")")
+check(legacyTickerCancelled == true, "RXP 75ms legacy ticker cancelled")
+check(#newTickers == 1 and newTickers[1].interval == 0.15, "lean 150ms headless ticker installed")
+-- Re-attaching (PLAYER_ENTERING_WORLD + 1.5s pass) must NEVER cancel our own headlessTicker!
+ns.Killer.Attach()
+check(newTickers[1].cancelled == false, "repeated Killer.Attach() preserves live headlessTicker")
+sampleGuide.steps[1].elements[2].requestFromServer = true
+newTickers[1].fn()
+check(mockRXP.updateBottomFrame == false, "headless ticker cleared updateBottomFrame")
+check(windowUpdateCalls >= 1 and sampleGuide.steps[1].elements[2].requestFromServer == false, "headless WindowUpdate resolved requestFromServer element")
+newTickers[1].fn()
+check(gotoStepCalls == 1, "headless ticker ran UpdateGotoSteps on even cycle")
+check(invMod.IsFeatureEnabled() == false, "InventoryManager feature disabled")
+check(ns.Killer.GetState() == ns.Killer.GetState(), "Killer.GetState reuses single table")
+
+-- 2. Verify legacy UpdateText hook preserves textOnly completion & coalesces
+local renderCount = 0
+ns.Killer.On("steps", function() renderCount = renderCount + 1 end)
+sampleGuide.steps[1].elements[1].completed = nil
+for _ = 1, 10 do
+    legacyFrame.CurrentStepFrame.UpdateText()
+end
+check(sampleGuide.steps[1].elements[1].completed == true, "textOnly element marked completed by fast hook")
+check(renderCount == 0, "burst updates deferred until timer flush")
+flushTimers()
+check(renderCount == 1, "10 burst UpdateText calls coalesced into exactly 1 UI render")
+
+-- 3. Verify EllesmereUI Unlock Mode registration for all 3 elements ---------
+check(unlockElements["BestedXP_Card"] ~= nil, "Card registered with EllesmereUI Unlock Mode")
+check(unlockElements["BestedXP_Items"] ~= nil, "Quest Items registered with EllesmereUI Unlock Mode")
+check(unlockElements["BestedXP_Arrow"] ~= nil, "Arrow registered with EllesmereUI Unlock Mode")
+
+unlockElements["BestedXP_Card"].setWidth("BestedXP_Card", 360)
+unlockElements["BestedXP_Card"].setHeight("BestedXP_Card", 420)
+check(BestedXPDB.width == 360 and BestedXPDB.maxHeight == 420, "EllesmereUI resize updates BestedXPDB")
+
+-- Live skin change propagation
+currentAccent = { 0.9, 0.2, 0.4 }
+looksChangedCb()
+check(ns.Theme.accent[1] == 0.9, "OnLooksChanged updated Theme.accent live")
+
+-- 4. Verify Step Card interaction & Guide Picker ----------------------------
+local prevStepCalls, prevMapCalls = stepCompletionCalls, mapUpdateCalls
+ns.Killer.ToggleElement(sampleGuide.steps[1].elements[2])
+check(sampleGuide.steps[1].elements[2].skip == true, "ToggleElement sets skip=true")
+check(stepCompletionCalls == prevStepCalls + 1 and mapUpdateCalls == prevMapCalls + 1, "ToggleElement triggers RXP step completion & map update")
+
+local guides = ns.Killer.ListGuides()
+check(#guides == 1 and guides[1].name == "1-6 Northshire", "ListGuides returns registered RXP guides")
+ns.Killer.LoadGuide(guides[1])
+check(loadedGuideArg == "RestedXP Forever Guide (A)|1-6 Northshire", "LoadGuide delegates to RXP.LoadGuideTable")
+
+-- 5. Verify Quest Items bar & combat lockdown deferral ----------------------
+local itemsFrame = ns.Items.GetFrame()
+check(itemsFrame:IsShown() == true, "Items bar shown with active items/spells/macros")
+check(_G.BestedXPItemButton1:GetAttribute("type1") ~= nil, "SecureActionButton attributes set")
+
+inCombat = true
+mockRXP.activeItems = {}
+mockRXP.activeSpells = {}
+mockRXP.activeMacros = {}
+ns.Items.Refresh()
+check(itemsFrame:IsShown() == true, "Items bar did NOT touch secure frames during combat lockdown")
+inCombat = false
+onEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+check(itemsFrame:IsShown() == false, "Items bar flushed deferred update on PLAYER_REGEN_ENABLED")
+
+-- Unlock mode shows preview even when items are empty
+for i = 1, #unlockListeners do unlockListeners[i](true) end
+check(itemsFrame:IsShown() == true, "Unlock mode displays Items preview when empty")
+for i = 1, #unlockListeners do unlockListeners[i](false) end
+check(itemsFrame:IsShown() == false, "Exiting unlock mode re-hides empty Items bar")
+
+-- 6. Verify Waypoint Arrow throttling & idle OnUpdate detachment ------------
+local arrowFrame = ns.Arrow.GetFrame()
+check(arrowFrame:IsShown() == true and ns.Arrow.IsTicking() == true, "Arrow active and ticking with waypoint")
+
+-- Throttled tick: tiny dt (< 0.04) should skip work cleanly
+local onUpdate = arrowFrame:GetScript("OnUpdate")
+onUpdate(arrowFrame, 0.01)
+onUpdate(arrowFrame, 0.05)
+
+-- Wrong continent shows static indicator with OnUpdate detached (0 CPU)
+rxpArrow.wrongContinent = true
+mockRXP.hideArrow = true
+ns.Arrow.Refresh()
+check(arrowFrame:IsShown() == true and ns.Arrow.IsTicking() == false, "Wrong continent shows static arrow with OnUpdate detached")
+rxpArrow.wrongContinent = false
+mockRXP.hideArrow = false
+ns.Arrow.Refresh()
+check(arrowFrame:IsShown() == true and ns.Arrow.IsTicking() == true, "Returning to continent resumes throttled arrow")
+
+-- Clear waypoint -> Arrow must hide AND detach OnUpdate completely (0 CPU idle!)
+rxpArrow.element = nil
+ns.Arrow.Refresh()
+check(arrowFrame:IsShown() == false and ns.Arrow.IsTicking() == false, "Arrow detaches OnUpdate completely when idle")
+
+-- Verify sticky step dismiss, waypoint skip, keybind globals, and native Settings panel
+local stickyStep = { index = 31, sticky = true, active = true, elements = { { text = "Sticky kill", skip = false } } }
+ns.Killer.DismissStickyStep(stickyStep)
+check(_G.RXPCData.stepSkip[31] == true and stickyStep.elements[1].skip == true, "DismissStickyStep marks RXPCData.stepSkip and skips elements")
+
+local wpEl = { wx = 50, wy = 60, wpHash = "wp1", step = sampleGuide.steps[1], textOnly = false }
+rxpArrow.element = wpEl
+check(ns.Killer.SkipActiveWaypoint() == true and wpEl.skip == true and wpEl.completed == true, "SkipActiveWaypoint marks active waypoint skipped/completed")
+
+check(_G.BINDING_HEADER_BESTEDXP == "BestedXP" and type(_G.BestedXP_SkipStep) == "function", "Bindings.xml header & skip global registered")
+check(_G.BestedXPItemButton1 ~= nil, "BestedXPItemButton1 pre-created for keybind")
+check(#_G.Settings.categories == 1 and _G.Settings.categories[1].name == "BestedXP", "Full native WoW Settings category registered")
+
+-- Verify PLAYER_LEAVING_WORLD pauses ticker again
+onEvent(eventFrame, "PLAYER_LEAVING_WORLD")
+check(ns.Killer.inWorld == false, "PLAYER_LEAVING_WORLD pauses headless ticker")
+onEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+_G.SlashCmdList["BESTEDXP"]("guides")
+check(_G.BestedXPGuidePicker ~= nil, "Guide picker named globally for UISpecialFrames")
+
+-- 7. Verify Slash Commands --------------------------------------------------
+check(type(_G.SlashCmdList["BESTEDXP"]) == "function", "/bxp slash command registered")
+_G.SlashCmdList["BESTEDXP"]("perf")
+check(#_G.DEFAULT_CHAT_FRAME.messages >= 1, "/bxp perf printed summary")
+local beforeBench = #_G.DEFAULT_CHAT_FRAME.messages
+_G.SlashCmdList["BESTEDXP"]("bench")
+check(#_G.DEFAULT_CHAT_FRAME.messages == beforeBench + 3, "/bxp bench printed RXP, BestedXP, and Combined profiler lines")
+_G.SlashCmdList["BESTEDXP"]("min")
+check(BestedXPDB.minimized == true, "/bxp min collapsed card")
+_G.SlashCmdList["BESTEDXP"]("min")
+check(BestedXPDB.minimized == false, "/bxp min expanded card")
+_G.SlashCmdList["BESTEDXP"]("settings")
+_G.SlashCmdList["BESTEDXP"]("reset")
+
+print(string.format("smoke tests OK (%d assertions)", passed))
