@@ -90,9 +90,10 @@ local s32 = { index = 32, sticky = true }
 local s31 = { index = 31, sticky = true }
 local s33 = { index = 33, sticky = false }
 local sHidden = { index = 30, hidetip = true }
-local ordered, cnt = ns.SortActiveSteps({ s32, sHidden, s33, s31 }, {})
+local sHideWin = { index = 34, hidewindow = true, elements = { { text = "1" } } }
+local ordered, cnt = ns.SortActiveSteps({ s32, sHidden, sHideWin, s33, s31 }, {})
 check(cnt == 3 and ordered[1] == s31 and ordered[2] == s32 and ordered[3] == s33,
-    "SortActiveSteps sorts ascending (31 -> 32 -> 33) and omits hidetip")
+    "SortActiveSteps sorts ascending (31 -> 32 -> 33) and omits hidetip/hidewindow")
 
 -- 7. IsUpcomingStepVisible filters empty, hidden, completed, skipped, and high-level steps
 check(ns.IsUpcomingStepVisible({ index = 5, elements = { { text = "Accept Quest" } } }, 10, {}) == true, "normal upcoming step visible")
@@ -100,5 +101,6 @@ check(ns.IsUpcomingStepVisible({ index = 5, level = 20, elements = { { text = "T
 check(ns.IsUpcomingStepVisible({ index = 5, elements = { { text = "Skipped" } } }, 10, { [5] = true }) == false, "stepSkip upcoming step hidden")
 check(ns.IsUpcomingStepVisible({ index = 5, elements = { { hideTooltip = true, text = "Hidden" } } }, 10, {}) == false, "empty/hidden-only upcoming step hidden")
 check(ns.IsUpcomingStepVisible({ index = 5, elements = { { rawtext = "Fallback raw" } } }, 10, {}) == true, "rawtext upcoming step visible")
+check(ns.IsUpcomingStepVisible({ index = 39, hidewindow = true, elements = { { text = "1" } } }, 10, {}) == false, "hidewindow (#hidewindow +1) step hidden from upcoming list")
 
 print(string.format("unit tests OK (%d assertions)", passed))

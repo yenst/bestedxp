@@ -224,7 +224,7 @@ function ns.IsElementVisible(element, step)
     if type(text) ~= "string" or text == "" then
         return false
     end
-    if step and step.hidetip then
+    if step and (step.hidetip or step.hidewindow) then
         return false
     end
     return true
@@ -251,7 +251,7 @@ end
 -- Returns true if an upcoming step has meaningful visible content for the
 -- preview list (filters out empty, level-gated, hidden, or skipped steps).
 function ns.IsUpcomingStepVisible(step, playerLevel, stepSkip)
-    if not step or step.hidetip or step.completed then
+    if not step or step.hidetip or step.hidewindow or step.completed then
         return false
     end
     if stepSkip and step.index and stepSkip[step.index] then
@@ -300,7 +300,7 @@ function ns.SortActiveSteps(activeSteps, out)
     if type(activeSteps) == "table" then
         for i = 1, #activeSteps do
             local st = activeSteps[i]
-            if st and not st.hidetip then
+            if st and not st.hidetip and not st.hidewindow then
                 n = n + 1
                 out[n] = st
                 sortOrigIdx[st] = i
