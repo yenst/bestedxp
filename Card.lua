@@ -182,6 +182,8 @@ local function bgAlpha()
     return ns.Clamp((ns.db and tonumber(ns.db.bgAlpha)) or 0.96, 0, 1)
 end
 
+local HEADER_SOLID_BG = { 0.035, 0.035, 0.035, 0.97 }
+
 local function applyBackgroundAlpha()
     if not frame then
         return
@@ -198,11 +200,12 @@ local function applyBackgroundAlpha()
             bgf.border:SetColor(Theme.border[1], Theme.border[2], Theme.border[3], a > 0.02 and a or 0)
         end
     end
+    -- Keep header bar and its divider solid at the initial look regardless of body opacity.
     if header and header.bg then
-        header.bg:SetColorTexture(Theme.barBg[1], Theme.barBg[2], Theme.barBg[3], (Theme.barBg[4] or 0.48) * a)
+        header.bg:SetColorTexture(HEADER_SOLID_BG[1], HEADER_SOLID_BG[2], HEADER_SOLID_BG[3], HEADER_SOLID_BG[4])
     end
     if headerLine then
-        headerLine:SetColorTexture(Theme.hairline[1], Theme.hairline[2], Theme.hairline[3], (Theme.hairline[4] or 0.08) * a)
+        headerLine:SetColorTexture(Theme.hairline[1], Theme.hairline[2], Theme.hairline[3], Theme.hairline[4] or 0.08)
     end
     for i = 1, #stepBannerPool do
         local b = stepBannerPool[i]
@@ -1083,7 +1086,7 @@ function Card.Init()
     header:SetPoint("TOPRIGHT", -1, -1)
     header.bg = header:CreateTexture(nil, "BACKGROUND")
     header.bg:SetAllPoints()
-    header.bg:SetColorTexture(unpack(Theme.barBg))
+    header.bg:SetColorTexture(unpack(HEADER_SOLID_BG))
     header:EnableMouse(true)
     header:RegisterForDrag("LeftButton")
 
