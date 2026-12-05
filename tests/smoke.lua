@@ -677,9 +677,16 @@ ns.Card.SyncQuestTracker()
 check(_G.EUI_CustomQuestTracker:IsShown() == false, "EUI_CustomQuestTracker hidden when guide active and setting enabled")
 _G.EUI_CustomQuestTracker:Show()
 check(_G.EUI_CustomQuestTracker:IsShown() == false, "OnShow hook keeps tracker hidden while suppressed")
+-- Re-show during combat lockdown must keep tracker invisible (alpha=0) and hide cleanly on PLAYER_REGEN_ENABLED
+inCombat = true
+_G.EUI_CustomQuestTracker:Show()
+check(_G.EUI_CustomQuestTracker:GetAlpha() == 0, "combat re-show keeps tracker invisible at alpha=0")
+inCombat = false
+onEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+check(_G.EUI_CustomQuestTracker:IsShown() == false, "combat end hides deferred tracker cleanly")
 BestedXPDB.replaceQuestTracker = false
 ns.Card.SyncQuestTracker()
-check(_G.EUI_CustomQuestTracker:IsShown() == true, "EUI_CustomQuestTracker restored when setting turned off")
+check(_G.EUI_CustomQuestTracker:IsShown() == true and _G.EUI_CustomQuestTracker:GetAlpha() == 1, "EUI_CustomQuestTracker restored with full alpha when setting turned off")
 check(_G.ObjectiveTrackerFrame:IsShown() == false, "already-hidden ObjectiveTrackerFrame stays untouched on restore")
 
 -- Verify PLAYER_LEAVING_WORLD pauses ticker again

@@ -43,16 +43,55 @@ local resizing = false
 local resizeStartX, resizeStartY, resizeStartW, resizeStartH = 0, 0, 0, 0
 local trackerSuppressed = false
 local pendingTrackerSync = false
+local inTrackerAlphaGuard = false
 local hiddenTrackers = {}
+local savedTrackerAlphas = {}
 local TRACKER_NAMES = { "EUI_CustomQuestTracker", "ObjectiveTrackerFrame", "QuestWatchFrame" }
 
-local function syncQuestTracker(hasGuide)
-    if InCombatLockdown and InCombatLockdown() then
-        pendingTrackerSync = true
+local function suppressTrackerInCombat(f)
+    if not savedTrackerAlphas[f] and f.GetAlpha then
+        local a = f:GetAlpha()
+        savedTrackerAlphas[f] = (type(a) == "number" and a > 0) and a or 1
+    end
+    hiddenTrackers[f] = true
+    pendingTrackerSync = true
+    if f.SetAlpha then
+        inTrackerAlphaGuard = true
+        f:SetAlpha(0)
+        inTrackerAlphaGuard = false
+    end
+end
+
+local function hookTrackerFrame(f)
+    if f._bxpTrackerHooked then
         return
     end
-    pendingTrackerSync = false
+    f._bxpTrackerHooked = true
+    if f.HookScript then
+        f:HookScript("OnShow", function(self)
+            if not trackerSuppressed then
+                return
+            end
+            hiddenTrackers[self] = true
+            if InCombatLockdown and InCombatLockdown() then
+                suppressTrackerInCombat(self)
+            else
+                self:Hide()
+            end
+        end)
+    end
+    if type(_G.hooksecurefunc) == "function" and f.SetAlpha then
+        _G.hooksecurefunc(f, "SetAlpha", function(self, alpha)
+            if not inTrackerAlphaGuard and trackerSuppressed and type(alpha) == "number" and alpha > 0 then
+                inTrackerAlphaGuard = true
+                self:SetAlpha(0)
+                inTrackerAlphaGuard = false
+            end
+        end)
+    end
+end
 
+local function syncQuestTracker(hasGuide)
     if hasGuide == nil then
         local st = Killer.GetState()
         local g = st and st.guide
@@ -65,21 +104,39 @@ local function syncQuestTracker(hasGuide)
 
     trackerSuppressed = shouldHide
 
+    if InCombatLockdown and InCombatLockdown() then
+        pendingTrackerSync = true
+        if shouldHide then
+            for i = 1, #TRACKER_NAMES do
+                local f = _G[TRACKER_NAMES[i]]
+                if f then
+                    hookTrackerFrame(f)
+                    if f.IsShown and f:IsShown() then
+                        suppressTrackerInCombat(f)
+                    end
+                end
+            end
+        end
+        return
+    end
+    pendingTrackerSync = false
+
     if shouldHide then
         for i = 1, #TRACKER_NAMES do
             local f = _G[TRACKER_NAMES[i]]
             if f and f.Hide then
-                if f.HookScript and not f._bxpTrackerHooked then
-                    f._bxpTrackerHooked = true
-                    f:HookScript("OnShow", function(self)
-                        if trackerSuppressed and not (InCombatLockdown and InCombatLockdown()) then
-                            hiddenTrackers[self] = true
-                            self:Hide()
-                        end
-                    end)
-                end
+                hookTrackerFrame(f)
                 if f.IsShown and f:IsShown() then
+                    if not savedTrackerAlphas[f] and f.GetAlpha then
+                        local a = f:GetAlpha()
+                        savedTrackerAlphas[f] = (type(a) == "number" and a > 0) and a or 1
+                    end
                     hiddenTrackers[f] = true
+                    if f.SetAlpha then
+                        inTrackerAlphaGuard = true
+                        f:SetAlpha(0)
+                        inTrackerAlphaGuard = false
+                    end
                     f:Hide()
                 end
             end
@@ -87,6 +144,13 @@ local function syncQuestTracker(hasGuide)
     else
         for f in pairs(hiddenTrackers) do
             hiddenTrackers[f] = nil
+            local restoreA = savedTrackerAlphas[f] or 1
+            savedTrackerAlphas[f] = nil
+            if f and f.SetAlpha then
+                inTrackerAlphaGuard = true
+                f:SetAlpha(restoreA)
+                inTrackerAlphaGuard = false
+            end
             if f and f.Show then
                 f:Show()
             end
