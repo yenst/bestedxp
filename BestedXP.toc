@@ -4,6 +4,7 @@
 ## Author: yenst
 ## Version: 0.1.0
 ## X-License: MIT
+## X-Curse-Project-ID: 1853859
 ## X-Website: https://github.com/yenst/bestedxp
 ## IconTexture: Interface\AddOns\BestedXP\Media\icon
 ## SavedVariables: BestedXPDB
