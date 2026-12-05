@@ -21,6 +21,7 @@ local GetContainerItemID = C_Container and C_Container.GetContainerItemID or _G.
 local GetContainerItemCooldown = C_Container and C_Container.GetContainerItemCooldown or _G.GetContainerItemCooldown
 local GetContainerItemInfo = C_Container and C_Container.GetContainerItemInfo or _G.GetContainerItemInfo
 local GetItemInfo = C_Item and C_Item.GetItemInfo or _G.GetItemInfo
+local GetItemIconByID = C_Item and C_Item.GetItemIconByID or _G.GetItemIcon
 local GetItemCount = C_Item and C_Item.GetItemCount or _G.GetItemCount
 
 local frame
@@ -28,6 +29,8 @@ local buttons = {}
 local activeList = {}
 local pendingCombatRefresh = false
 local unlockActive = false
+local pendingIconIDs = {}
+local hasPendingIcons = false
 
 local seenItems = {}
 local seenSpells = {}
@@ -48,6 +51,46 @@ function Items.HasTrackedItems()
     return (type(rxp.activeItems) == "table" and next(rxp.activeItems) ~= nil)
         or (type(rxp.activeSpells) == "table" and next(rxp.activeSpells) ~= nil)
         or (type(rxp.activeMacros) == "table" and next(rxp.activeMacros) ~= nil)
+end
+
+function Items.OnItemInfoReceived(itemID)
+    if not (hasPendingIcons and itemID and pendingIconIDs[itemID]) then
+        return
+    end
+    pendingIconIDs[itemID] = nil
+    hasPendingIcons = next(pendingIconIDs) ~= nil
+    Killer.RequestRefresh(false, true, false, false)
+end
+
+local function resolveItemIcon(id, bag, slot, invSlot)
+    local tex
+    if bag and slot and GetContainerItemInfo then
+        local info = GetContainerItemInfo(bag, slot)
+        if type(info) == "table" and info.iconFileID then
+            tex = info.iconFileID
+        elseif type(info) == "number" or type(info) == "string" then
+            tex = info
+        end
+    end
+    if not tex and invSlot and GetInventoryItemTexture then
+        tex = GetInventoryItemTexture("player", invSlot)
+    end
+    if not tex and GetItemIconByID then
+        tex = GetItemIconByID(id)
+    end
+    local name
+    if GetItemInfo then
+        local n, _, _, _, _, _, _, _, _, infoTex = GetItemInfo(id)
+        name = n
+        if not tex then
+            tex = infoTex
+        end
+    end
+    if not tex or tex == PREVIEW_ICON then
+        pendingIconIDs[id] = true
+        hasPendingIcons = true
+    end
+    return name, tex or PREVIEW_ICON
 end
 
 local function buttonSize()
@@ -109,6 +152,8 @@ function Items.Collect(rxp)
     wipeTable(seenItems)
     wipeTable(seenSpells)
     wipeTable(seenMacros)
+    wipeTable(pendingIconIDs)
+    hasPendingIcons = false
 
     if hasSpells then
         for spellId, arg in pairs(rxp.activeSpells) do
@@ -157,13 +202,13 @@ function Items.Collect(rxp)
                 local id = GetInventoryItemID("player", slot)
                 if id and activeItems[id] and not seenItems[id] then
                     seenItems[id] = true
-                    local name, _, _, _, _, _, _, _, _, tex = GetItemInfo and GetItemInfo(id)
+                    local name, tex = resolveItemIcon(id, nil, nil, slot)
                     list[#list + 1] = {
                         kind = "item",
                         id = id,
                         invSlot = slot,
                         name = name,
-                        texture = tex or PREVIEW_ICON,
+                        texture = tex,
                     }
                 end
             end
@@ -179,14 +224,14 @@ function Items.Collect(rxp)
                     local id = GetContainerItemID(bag, slot)
                     if id and activeItems[id] and not seenItems[id] then
                         seenItems[id] = true
-                        local name, _, _, _, _, _, _, _, _, tex = GetItemInfo and GetItemInfo(id)
+                        local name, tex = resolveItemIcon(id, bag, slot, nil)
                         list[#list + 1] = {
                             kind = "item",
                             id = id,
                             bag = bag,
                             slot = slot,
                             name = name,
-                            texture = tex or PREVIEW_ICON,
+                            texture = tex,
                         }
                     end
                 end
@@ -202,15 +247,18 @@ function Items.Collect(rxp)
                     local name, tex
                     if hasToy and C_ToyBox.GetToyInfo then
                         _, name, tex = C_ToyBox.GetToyInfo(id)
-                    elseif GetItemInfo then
-                        name, _, _, _, _, _, _, _, _, tex = GetItemInfo(id)
+                    end
+                    if not tex then
+                        local rName, rTex = resolveItemIcon(id, nil, nil, nil)
+                        name = name or rName
+                        tex = rTex
                     end
                     list[#list + 1] = {
                         kind = "item",
                         id = id,
                         toy = hasToy == true,
                         name = name,
-                        texture = tex or PREVIEW_ICON,
+                        texture = tex,
                     }
                 end
             end

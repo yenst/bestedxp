@@ -201,12 +201,13 @@ events:RegisterEvent("PLAYER_LEAVING_WORLD")
 events:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 events:RegisterEvent("BAG_UPDATE_DELAYED")
 events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 events:RegisterEvent("BAG_UPDATE_COOLDOWN")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 
-events:SetScript("OnEvent", function(_, event)
+events:SetScript("OnEvent", function(_, event, arg1)
     if event == "PLAYER_LOGIN" then
         bootstrap()
     elseif event == "PLAYER_ENTERING_WORLD" then
@@ -229,6 +230,8 @@ events:SetScript("OnEvent", function(_, event)
         if Items.HasTrackedItems() then
             Killer.RequestRefresh(false, true, false, false)
         end
+    elseif event == "GET_ITEM_INFO_RECEIVED" then
+        Items.OnItemInfoReceived(arg1)
     elseif event == "SPELL_UPDATE_COOLDOWN" or event == "BAG_UPDATE_COOLDOWN" then
         Items.UpdateCooldowns()
     elseif event == "PLAYER_REGEN_DISABLED" then

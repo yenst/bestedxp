@@ -250,7 +250,15 @@ _G.C_AddOns = {
 
 _G.C_Container = {
     GetContainerNumSlots = function(bag) return bag == 0 and 4 or 0 end,
-    GetContainerItemID = function(bag, slot) return (bag == 0 and slot == 1) and 6948 or nil end,
+    GetContainerItemID = function(bag, slot)
+        if bag == 0 and slot == 1 then return 6948 end
+        if bag == 0 and slot == 2 then return 99999 end
+        return nil
+    end,
+    GetContainerItemInfo = function(bag, slot)
+        if bag == 0 and slot == 2 then return { iconFileID = 537768 } end
+        return nil
+    end,
     GetContainerItemCooldown = function() return 100, 60, 1 end,
 }
 _G.C_Item = {
@@ -258,8 +266,13 @@ _G.C_Item = {
         if id == 6948 then
             return "Hearthstone", nil, 1, 1, 1, "Misc", "Misc", 1, "", 134414
         end
+        -- 99999 intentionally uncached in GetItemInfo (custom Forever quest item)
     end,
-    GetItemCount = function(id) return id == 6948 and 1 or 0 end,
+    GetItemIconByID = function(id)
+        if id == 6948 then return 134414 end
+        return nil
+    end,
+    GetItemCount = function(id) return (id == 6948 or id == 99999) and 1 or 0 end,
 }
 _G.GetInventoryItemID = function() return nil end
 _G.INVSLOT_LAST_EQUIPPED = 19
@@ -593,6 +606,12 @@ check(itemsFrame:IsShown() == true, "Items bar did NOT touch secure frames durin
 inCombat = false
 onEvent(eventFrame, "PLAYER_REGEN_ENABLED")
 check(itemsFrame:IsShown() == false, "Items bar flushed deferred update on PLAYER_REGEN_ENABLED")
+
+-- Verify uncached custom quest item resolves icon via GetContainerItemInfo().iconFileID
+mockRXP.activeItems = { [99999] = true }
+local collected = ns.Items.Collect()
+check(#collected == 1 and collected[1].texture == 537768, "uncached quest item resolves icon via C_Container.GetContainerItemInfo")
+mockRXP.activeItems = {}
 
 -- Unlock mode shows preview even when items are empty
 for i = 1, #unlockListeners do unlockListeners[i](true) end
