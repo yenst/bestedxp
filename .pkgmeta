@@ -15,4 +15,10 @@ manual-changelog:
   filename: CHANGELOG.md
   markup-type: markdown
 
+required-dependencies:
+  - restedxp-guide
+
+optional-dependencies:
+  - ellesmereui
+
 enable-nolib-creation: no

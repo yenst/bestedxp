@@ -8,7 +8,8 @@
 ## X-Website: https://github.com/yenst/bestedxp
 ## IconTexture: Interface\AddOns\BestedXP\Media\icon
 ## SavedVariables: BestedXPDB
-## OptionalDeps: RXPGuides, EllesmereUI, EllesmereUIBlizzardSkin
+## Dependencies: RXPGuides
+## OptionalDeps: EllesmereUI, EllesmereUIBlizzardSkin
 
 Init.lua
 Theme.lua
