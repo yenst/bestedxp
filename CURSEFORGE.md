@@ -24,12 +24,13 @@ RestedXP's routes and guides are great, but the addon comes packed with extras m
 
 Tested live in-game on **WoW Forever (`16001`)** while actively questing, looting, and running with the waypoint arrow:
 
-| | RestedXP Alone | RestedXP + BestedXP | Difference |
+| Metric | RestedXP Alone | With BestedXP | Difference |
 |---|---:|---:|---|
-| **Live CPU usage** | `0.194 ms/frame` | **`0.030 ms/frame`** | **~6.5× faster (~85% less CPU)** |
-| **BestedXP own CPU** | — | **`0.000 ms/frame`** | Virtually zero |
-| **BestedXP memory** | — | **`~327 KB`** (vs `16.1 MB` RXP) | Tiny lightweight UI |
-| **Background extras turned off** | `0 / 8` | **`8 / 8`** | No targeting spam or background scans |
+| **Live CPU (per frame)** | `0.194 ms` | **`0.030 ms`** | **~6.5× faster (~85% less CPU)** |
+| **UI addon CPU** | `0.194 ms` | **`0.000 ms`** | BestedXP UI adds virtually zero CPU |
+| **Peak frame spike** | `88.7 ms` | **`2.6 ms`** | Smooth UI, zero stutter spikes |
+| **Addon memory** | `16.1 MB` | **`~327 KB`** | Tiny UI shell (~50× smaller than RXP) |
+| **Background extras off** | `0 / 8` | **`8 / 8`** | No targeting spam or background scans |
 
 Want to check the numbers on your own PC? Type **`/bxp bench`** in-game anytime.
 

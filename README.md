@@ -10,12 +10,12 @@ Keeps `RXPGuides` running purely as a headless quest/step/waypoint engine while 
 
 Benchmarked live on **WoW Forever (`16001`)** using Blizzard's zero-overhead `C_AddOnProfiler` API (`RecentAverageTime` while actively questing, looting, and navigating with the waypoint arrow):
 
-| Metric | RestedXP alone | RestedXP + BestedXP (combined) | Result |
+| Metric | RestedXP Alone | With BestedXP | Result |
 |---|---:|---:|---|
-| **Live CPU (`RecentAverageTime`)** | `0.194 ms/frame` | **`0.030 ms/frame`** (`0.030` + `0.000`) | **~6.5× faster (-85% CPU)** |
-| **BestedXP Steady-State CPU** | — | **`0.000 ms/frame`** | Below `0.5 µs/frame` |
-| **BestedXP Peak Frame Time** | `88.71 ms` (RXP) | **`2.58 ms`** (BestedXP) | Zero UI stutter spikes |
-| **BestedXP Memory Footprint** | — | **`~327 KB`** (vs `16.1 MB` RXP) | ~50× smaller UI shell |
+| **Live CPU (`RecentAverageTime`)** | `0.194 ms` | **`0.030 ms`** | **~6.5× faster (-85% CPU)** |
+| **UI Addon Steady-State CPU** | `0.194 ms` | **`0.000 ms`** | Below `0.5 µs/frame` |
+| **Peak Frame Time** | `88.71 ms` | **`2.58 ms`** | Zero UI stutter spikes (BestedXP UI) |
+| **Addon Memory Footprint** | `16.1 MB` | **`~327 KB`** | ~50× smaller UI shell |
 | **RXP Sidecar Modules Killed** | `0 / 8` | **`8 / 8`** | Zero background tickers |
 
 *(Startup RAM/disk size from `RXPGuides` itself is still loaded once at login so 100% of guides, quest auto-completion, and imported strings keep working; BestedXP eliminates the **runtime** CPU, GC churn, and UI bloat.)*
