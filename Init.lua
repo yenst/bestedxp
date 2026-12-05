@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.ADDON = ADDON
 ns.TITLE = "BestedXP"
-ns.VERSION = "0.1.1"
+ns.VERSION = "0.1.2"
 
 ns.CARD_MIN_WIDTH = 220
 ns.CARD_MAX_WIDTH = 520

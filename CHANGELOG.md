@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.2
+
+- Fixed making an inn your home (`.home` / `CONFIRM_BINDER`) and Spirit Healer confirmation (`.deathskip`) failing while BestedXP is enabled:
+  - Kept pooled RXP `elementFrame`s and parent `stepframe`s logically shown (at `alpha = 0`, offscreen) inside the fast-path `CurrentStepFrame.UpdateText` so WoW fires their one-shot `OnUpdate` confirmation callbacks.
+  - Properly disabled `rxp.v2:IsGuideWindowEnabled()` and cleared stale V2 event watchers (`ClearActiveStepEventWatchers`) on attach.
+
 ## v0.1.1
 
 - Fixed Step Card growing vertically from the middle when step lists change height:
