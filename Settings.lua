@@ -95,6 +95,12 @@ local function populateBody(parent, topY, colW, twoColumn)
         function(v) ns.Card.SetMaxHeight(v) end)
     y = y - 40
 
+    addSlider(parent, leftX, y, colW, "Background Opacity", 0, 100, 5,
+        function(v) return tostring(v) .. "%" end,
+        function() return math.floor(((ns.db.bgAlpha ~= nil and ns.db.bgAlpha or 0.96) * 100) + 0.5) end,
+        function(v) ns.Card.SetBackgroundAlpha(v / 100) end)
+    y = y - 40
+
     addSlider(parent, leftX, y, colW, "Upcoming Steps Preview", 0, 20, 1,
         function(v) return tostring(v) end,
         function() return ns.db.upcomingCount end,

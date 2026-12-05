@@ -34,6 +34,7 @@ ns.DEFAULTS = {
     replaceQuestTracker = false,
     width = ns.CARD_DEFAULT_WIDTH,
     maxHeight = ns.CARD_DEFAULT_MAX_HEIGHT,
+    bgAlpha = 0.96,
     itemSize = ns.ITEM_DEFAULT_SIZE,
     arrowScale = ns.ARROW_DEFAULT_SCALE,
     killModules = {
@@ -111,6 +112,7 @@ function ns.ApplyDefaults(dst, defaults)
     end
     dst.width = clamp(tonumber(dst.width) or ns.CARD_DEFAULT_WIDTH, ns.CARD_MIN_WIDTH, ns.CARD_MAX_WIDTH)
     dst.maxHeight = clamp(tonumber(dst.maxHeight) or ns.CARD_DEFAULT_MAX_HEIGHT, ns.CARD_MIN_HEIGHT, ns.CARD_MAX_HEIGHT)
+    dst.bgAlpha = clamp(tonumber(dst.bgAlpha) or 0.96, 0, 1)
     dst.itemSize = clamp(tonumber(dst.itemSize) or ns.ITEM_DEFAULT_SIZE, ns.ITEM_MIN_SIZE, ns.ITEM_MAX_SIZE)
     dst.arrowScale = clamp(tonumber(dst.arrowScale) or ns.ARROW_DEFAULT_SCALE, ns.ARROW_MIN_SCALE, ns.ARROW_MAX_SCALE)
     dst.upcomingCount = clamp(math.floor(tonumber(dst.upcomingCount) or 6), 0, 20)

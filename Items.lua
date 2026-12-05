@@ -472,6 +472,22 @@ function Items.SetButtonSize(sz)
     Items.Refresh()
 end
 
+function Items.ApplyBackgroundAlpha()
+    if not frame or not frame.bgFrame then
+        return
+    end
+    local a = ns.Clamp((ns.db and tonumber(ns.db.bgAlpha)) or 0.96, 0, 1)
+    local bgf = frame.bgFrame
+    if bgf.bg and bgf.bg.SetColorTexture then
+        bgf.bg:SetColorTexture(Theme.bg[1], Theme.bg[2], Theme.bg[3], a)
+    elseif bgf.SetAlpha then
+        bgf:SetAlpha(a)
+    end
+    if bgf.border and bgf.border.SetColor then
+        bgf.border:SetColor(Theme.border[1], Theme.border[2], Theme.border[3], a > 0.02 and a or 0)
+    end
+end
+
 function Items.ResetPosition()
     if ns.db then
         ns.db.itemsPos = nil
@@ -572,6 +588,7 @@ function Items.Init()
     firstBtn:Hide()
 
     applyPosition()
+    Items.ApplyBackgroundAlpha()
     registerWithEllesmere()
     Items.Refresh()
     return frame

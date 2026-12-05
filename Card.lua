@@ -114,6 +114,40 @@ local function cardMaxHeight()
     return ns.Clamp((ns.db and ns.db.maxHeight) or ns.CARD_DEFAULT_MAX_HEIGHT, ns.CARD_MIN_HEIGHT, ns.CARD_MAX_HEIGHT)
 end
 
+local function bgAlpha()
+    return ns.Clamp((ns.db and tonumber(ns.db.bgAlpha)) or 0.96, 0, 1)
+end
+
+local function applyBackgroundAlpha()
+    if not frame then
+        return
+    end
+    local a = bgAlpha()
+    local bgf = frame.bgFrame
+    if bgf then
+        if bgf.bg and bgf.bg.SetColorTexture then
+            bgf.bg:SetColorTexture(Theme.bg[1], Theme.bg[2], Theme.bg[3], a)
+        elseif bgf.SetAlpha then
+            bgf:SetAlpha(a)
+        end
+        if bgf.border and bgf.border.SetColor then
+            bgf.border:SetColor(Theme.border[1], Theme.border[2], Theme.border[3], a > 0.02 and a or 0)
+        end
+    end
+    if header and header.bg then
+        header.bg:SetColorTexture(Theme.barBg[1], Theme.barBg[2], Theme.barBg[3], (Theme.barBg[4] or 0.48) * a)
+    end
+    if headerLine then
+        headerLine:SetColorTexture(Theme.hairline[1], Theme.hairline[2], Theme.hairline[3], (Theme.hairline[4] or 0.08) * a)
+    end
+    for i = 1, #stepBannerPool do
+        local b = stepBannerPool[i]
+        if b and b.bg then
+            b.bg:SetColorTexture(1, 1, 1, 0.035 * a)
+        end
+    end
+end
+
 local function savePosition(point, relPoint, x, y)
     if not ns.db then
         return
@@ -171,7 +205,7 @@ local function acquireBanner(idx)
     b:SetHeight(STEP_BANNER_HEIGHT)
     b.bg = b:CreateTexture(nil, "BACKGROUND")
     b.bg:SetAllPoints()
-    b.bg:SetColorTexture(1, 1, 1, 0.035)
+    b.bg:SetColorTexture(1, 1, 1, 0.035 * bgAlpha())
 
     b.pill = b:CreateTexture(nil, "ARTWORK")
     b.pill:SetPoint("TOPLEFT", 0, 0)
@@ -883,6 +917,17 @@ function Card.SetMaxHeight(h)
     renderLayout()
 end
 
+function Card.SetBackgroundAlpha(alpha)
+    if not ns.db then
+        return
+    end
+    ns.db.bgAlpha = ns.Clamp(tonumber(alpha) or 0.96, 0, 1)
+    applyBackgroundAlpha()
+    if ns.Items and ns.Items.ApplyBackgroundAlpha then
+        ns.Items.ApplyBackgroundAlpha()
+    end
+end
+
 function Card.ToggleMinimized()
     if not ns.db then
         return
@@ -1136,6 +1181,7 @@ function Card.Init()
     end)
 
     applyPosition()
+    applyBackgroundAlpha()
     registerWithEllesmere()
     renderLayout()
 

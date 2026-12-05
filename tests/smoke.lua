@@ -578,6 +578,9 @@ check(unlockElements["BestedXP_Arrow"] ~= nil, "Arrow registered with EllesmereU
 unlockElements["BestedXP_Card"].setWidth("BestedXP_Card", 360)
 unlockElements["BestedXP_Card"].setHeight("BestedXP_Card", 420)
 check(BestedXPDB.width == 360 and BestedXPDB.maxHeight == 420, "EllesmereUI resize updates BestedXPDB")
+ns.Card.SetBackgroundAlpha(0.5)
+check(BestedXPDB.bgAlpha == 0.5, "SetBackgroundAlpha updates BestedXPDB.bgAlpha")
+ns.Card.SetBackgroundAlpha(0.96)
 
 -- Live skin change propagation
 currentAccent = { 0.9, 0.2, 0.4 }
