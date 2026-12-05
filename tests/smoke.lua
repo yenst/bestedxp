@@ -358,13 +358,15 @@ local sampleGuide = {
                 { text = "Accept A Threat Within", completed = false, skip = false, tag = "accept" },
             },
         },
-        {
-            index = 2,
-            title = "Kill Kobolds",
-            elements = {
-                { text = "Kill |cRXP_ENEMY_Kobold Vermin|r", completed = false, skip = false },
-            },
-        },
+        { index = 2, title = "Kill Kobolds", elements = { { text = "Kill |cRXP_ENEMY_Kobold Vermin|r" } } },
+        { index = 3, title = "Turn in Kobolds", elements = { { text = "Turn in Kobold Camp Cleanup" } } },
+        { index = 4, title = "Wolves", elements = { { text = "Kill Young Wolves" } } },
+        { index = 5, title = "Brotherhood", elements = { { text = "Investigate Echo Ridge" } } },
+        { index = 6, title = "Vineyard", elements = { { text = "Clear Northshire Vineyards" } } },
+        { index = 7, title = "Milly's Harvest", elements = { { text = "Collect Milly's Harvest" } } },
+        { index = 8, title = "Goldshire", elements = { { text = "Run to Goldshire" } } },
+        { index = 9, title = "Innkeeper", elements = { { text = "Set Hearthstone" } } },
+        { index = 10, title = "Fargodeep", elements = { { text = "Scout Fargodeep Mine" } } },
     },
 }
 
@@ -578,6 +580,11 @@ check(unlockElements["BestedXP_Arrow"] ~= nil, "Arrow registered with EllesmereU
 unlockElements["BestedXP_Card"].setWidth("BestedXP_Card", 360)
 unlockElements["BestedXP_Card"].setHeight("BestedXP_Card", 420)
 check(BestedXPDB.width == 360 and BestedXPDB.maxHeight == 420, "EllesmereUI resize updates BestedXPDB")
+local tallH = ns.Card.GetFrame():GetHeight()
+ns.Card.SetMaxHeight(180)
+local shortH = ns.Card.GetFrame():GetHeight()
+check(tallH > shortH, "Auto-fill upcoming steps dynamically grows card to render more steps at larger height")
+ns.Card.SetMaxHeight(420)
 ns.Card.SetBackgroundAlpha(0.5)
 check(BestedXPDB.bgAlpha == 0.5, "SetBackgroundAlpha updates BestedXPDB.bgAlpha")
 ns.Card.SetBackgroundAlpha(0.96)

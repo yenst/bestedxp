@@ -26,6 +26,7 @@ ns.DEFAULTS = {
     minimized = false,
     hideInCombat = false,
     showUpcoming = true,
+    autoFillUpcoming = true,
     upcomingCount = 6,
     showItems = true,
     showArrow = true,

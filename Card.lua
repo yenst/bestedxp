@@ -764,9 +764,18 @@ local function renderLayout()
         end
     end
 
-    -- Optional compact upcoming steps preview list (filters out empty/hidden/level-gated steps)
+    -- Optional compact upcoming steps preview list (filters out empty/hidden/level-gated steps).
+    -- When autoFillUpcoming is enabled, dynamically fills the remaining space up to maxHeight.
     local showUp = ns.db and ns.db.showUpcoming ~= false
-    local upCount = (ns.db and ns.db.upcomingCount) or 6
+    local autoFill = not ns.db or ns.db.autoFillUpcoming ~= false
+    local upCount
+    if autoFill then
+        local chromeH = HEADER_HEIGHT + (BODY_PAD_Y * 2) + 4
+        local availH = maxH - chromeH - y - 5
+        upCount = math.max(0, math.floor(availH / UPCOMING_ROW_HEIGHT))
+    else
+        upCount = (ns.db and ns.db.upcomingCount) or 6
+    end
     local steps = guide.steps
     local cur = state.currentStep or 1
 
