@@ -254,17 +254,22 @@ function SettingsUI.RegisterNative()
     local panel = CreateFrame("Frame")
     panel.name = ns.TITLE
 
+    local logo = panel:CreateTexture(nil, "ARTWORK")
+    logo:SetSize(22, 22)
+    logo:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -14)
+    logo:SetTexture(W.LOGO_TEXTURE)
+
     local title = W.Text(panel, 16, Theme.text)
-    title:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -16)
+    title:SetPoint("LEFT", logo, "RIGHT", 8, 0)
     title:SetText(ns.TITLE)
 
     local desc = W.Text(panel, 11, Theme.muted)
     desc:SetWordWrap(true)
-    desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+    desc:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -40)
     desc:SetPoint("RIGHT", panel, "RIGHT", -PAD, 0)
     desc:SetText("Ultra-lightweight EllesmereUI frontend & runtime module killer for RestedXP Guides. Position & size are also adjustable in EllesmereUI Unlock Mode.")
 
-    populateBody(panel, -74, 270, true)
+    populateBody(panel, -76, 270, true)
 
     panel:HookScript("OnShow", function()
         SettingsUI.Refresh()

@@ -123,7 +123,7 @@ local function acquireBanner(idx)
     b.tag = W.Text(b, 9, Theme.sticky, "RIGHT")
     b.tag:SetPoint("RIGHT", -6, 0)
 
-    b.dismiss = W.HeaderButton(b, "x", 14, function(self)
+    b.dismiss = W.IconButton(b, W.EUI_ICONS.close, "x", 14, 9, function(self)
         local parent = self:GetParent()
         if parent and parent.step then
             Killer.DismissStickyStep(parent.step)
@@ -499,7 +499,11 @@ local function renderLayout()
     local maxH = cardMaxHeight()
     local minimized = ns.db and ns.db.minimized == true
     frame:SetWidth(w)
-    minBtn.label:SetText(minimized and "+" or "-")
+    if minimized then
+        minBtn:SetIcon(W.EUI_ICONS.expand, "+")
+    else
+        minBtn:SetIcon(W.EUI_ICONS.collapse, "-")
+    end
 
     local state = Killer.GetState()
     local guide = state and state.guide
@@ -968,15 +972,15 @@ function Card.Init()
         end
     end)
 
-    minBtn = W.HeaderButton(header, "-", 18, function() Card.ToggleMinimized() end)
+    minBtn = W.IconButton(header, W.EUI_ICONS.collapse, "-", 18, 10, function() Card.ToggleMinimized() end)
     minBtn:SetPoint("RIGHT", -5, 0)
     attachHeaderTooltip(minBtn, "Collapse / Expand")
 
-    guideBtn = W.HeaderButton(header, "G", 18, function() Card.ToggleGuidePicker() end)
+    guideBtn = W.IconButton(header, W.EUI_ICONS.guides, "G", 18, 12, function() Card.ToggleGuidePicker() end)
     guideBtn:SetPoint("RIGHT", minBtn, "LEFT", -2, 0)
     attachHeaderTooltip(guideBtn, "Select Guide")
 
-    nextBtn = W.HeaderButton(header, ">", 16, function(_, button)
+    nextBtn = W.IconButton(header, W.EUI_ICONS.next, ">", 18, 10, function(_, button)
         if button == "RightButton" then
             Killer.SkipCurrentStep()
         else
@@ -987,15 +991,24 @@ function Card.Init()
     nextBtn:SetPoint("RIGHT", guideBtn, "LEFT", -2, 0)
     attachHeaderTooltip(nextBtn, "Next Step (Right-click: Skip)")
 
-    prevBtn = W.HeaderButton(header, "<", 16, function() Killer.StepDelta(-1) end)
+    prevBtn = W.IconButton(header, W.EUI_ICONS.prev, "<", 18, 10, function() Killer.StepDelta(-1) end)
     prevBtn:SetPoint("RIGHT", nextBtn, "LEFT", -1, 0)
     attachHeaderTooltip(prevBtn, "Previous Step")
 
     stepBadge = W.Text(header, 10, Theme.accent, "RIGHT")
     stepBadge:SetPoint("RIGHT", prevBtn, "LEFT", -5, 0)
 
+    local logoBtn = CreateFrame("Button", nil, header)
+    logoBtn:SetSize(18, 18)
+    logoBtn:SetPoint("LEFT", 7, 0)
+    local logoTex = logoBtn:CreateTexture(nil, "ARTWORK")
+    logoTex:SetAllPoints()
+    logoTex:SetTexture(W.LOGO_TEXTURE)
+    logoBtn:SetScript("OnClick", function() Card.ToggleMinimized() end)
+    attachHeaderTooltip(logoBtn, ns.TITLE .. " (Click to collapse)")
+
     titleText = W.Text(header, 12, Theme.text)
-    titleText:SetPoint("LEFT", 9, 0)
+    titleText:SetPoint("LEFT", logoBtn, "RIGHT", 6, 0)
     titleText:SetPoint("RIGHT", stepBadge, "LEFT", -6, 0)
     titleText:SetText(ns.TITLE)
 

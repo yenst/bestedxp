@@ -9,6 +9,15 @@ ns.W = W
 
 W.FLAT = "Interface\\Buttons\\WHITE8X8"
 W.TITLE_BAR_HEIGHT = 25
+W.LOGO_TEXTURE = "Interface\\AddOns\\BestedXP\\Media\\icon"
+W.EUI_ICONS = {
+    prev = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-left.png",
+    next = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-right.png",
+    guides = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-directions.png",
+    collapse = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-up3.png",
+    expand = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-down3.png",
+    close = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png",
+}
 
 local ICON_CROP = 0.07
 local CLOSE_ATLAS = "uitools-icon-close"
@@ -270,6 +279,60 @@ function W.HeaderButton(parent, label, size, onClick)
     btn:SetScript("OnLeave", function(self)
         self.hover:Hide()
         self.label:SetTextColor(unpack(Theme.muted))
+    end)
+    if onClick then
+        btn:SetScript("OnClick", onClick)
+    end
+    return btn
+end
+
+-- Flat icon button that uses EllesmereUI's crisp media/icons textures when
+-- EllesmereUI is loaded, falling back to a clean text glyph standalone.
+function W.IconButton(parent, iconPath, fallbackText, btnSize, iconSize, onClick)
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetSize(btnSize or 18, btnSize or 18)
+    btn.hover = makeSolid(btn, "BACKGROUND", Theme.hoverWash, -2)
+    btn.hover:Hide()
+
+    local tex = btn:CreateTexture(nil, "OVERLAY")
+    tex:SetSize(iconSize or 11, iconSize or 11)
+    tex:SetPoint("CENTER")
+    tex:SetVertexColor(1, 1, 1, 0.58)
+    btn.icon = tex
+
+    local label = W.Text(btn, 11, Theme.muted, "CENTER")
+    label:SetPoint("CENTER")
+    btn.label = label
+
+    local function applyIcon(path, fallback)
+        if Theme.ellesmere and type(path) == "string" and path ~= "" then
+            tex:SetTexture(path)
+            tex:Show()
+            label:Hide()
+        else
+            tex:Hide()
+            label:SetText(fallback or "")
+            label:Show()
+        end
+    end
+
+    function btn:SetIcon(path, fallback)
+        self._iconPath = path
+        self._fallback = fallback
+        applyIcon(path, fallback)
+    end
+
+    btn:SetIcon(iconPath, fallbackText)
+
+    btn:SetScript("OnEnter", function(self)
+        self.hover:Show()
+        tex:SetVertexColor(1, 1, 1, 0.96)
+        label:SetTextColor(unpack(Theme.text))
+    end)
+    btn:SetScript("OnLeave", function(self)
+        self.hover:Hide()
+        tex:SetVertexColor(1, 1, 1, 0.58)
+        label:SetTextColor(unpack(Theme.muted))
     end)
     if onClick then
         btn:SetScript("OnClick", onClick)
@@ -589,8 +652,13 @@ function W.Window(name, width, height, titleText)
     header:SetScript("OnDragStart", function() win:StartMoving() end)
     header:SetScript("OnDragStop", function() win:StopMovingOrSizing() end)
 
+    local logo = header:CreateTexture(nil, "ARTWORK")
+    logo:SetSize(16, 16)
+    logo:SetPoint("LEFT", 8, 0)
+    logo:SetTexture(W.LOGO_TEXTURE)
+
     local title = W.Text(header, 12, Theme.text)
-    title:SetPoint("LEFT", 10, 0)
+    title:SetPoint("LEFT", logo, "RIGHT", 6, 0)
     title:SetText(titleText or name or "")
 
     local close = W.CloseButton(header, 18, function() win:Hide() end)
@@ -601,6 +669,7 @@ function W.Window(name, width, height, titleText)
     div:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, 0)
 
     win.header = header
+    win.logo = logo
     win.title = title
     win.close = close
     return win
