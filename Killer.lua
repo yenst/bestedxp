@@ -200,9 +200,45 @@ local function suppressLegacyFrame(rxp)
         hideFrameHard(legacy[childKeys[i]])
     end
 
+    -- Keep active elementFrames and their stepframe/CurrentStepFrame/RXPFrame
+    -- ancestors logically shown (alpha=0, offscreen) so WoW fires OnUpdate
+    -- callbacks attached to elementFrames (e.g. .home CONFIRM_BINDER and
+    -- .deathskip Spirit Healer confirmation). GuideWindow.lua hides pooled
+    -- elementFrames on shorter steps and relies on UpdateText to re-Show them.
+    local function ensureActiveElementFramesVisible()
+        if legacy.Show and (not legacy.IsShown or not legacy:IsShown()) then
+            legacy:Show()
+        end
+        local csf = legacy.CurrentStepFrame
+        if csf and csf.Show and (not csf.IsShown or not csf:IsShown()) then
+            csf:Show()
+        end
+        local activeSteps = legacy.activeSteps
+        if type(activeSteps) ~= "table" then
+            return
+        end
+        for i = 1, #activeSteps do
+            local step = activeSteps[i]
+            local elements = step and step.elements
+            if type(elements) == "table" then
+                for j = 1, #elements do
+                    local el = elements[j]
+                    local ef = el and el.frame
+                    if ef then
+                        local parent = ef.GetParent and ef:GetParent()
+                        if parent and parent.Show and step.active and (not parent.IsShown or not parent:IsShown()) then
+                            parent:Show()
+                        end
+                        if ef.Show and (not ef.IsShown or not ef:IsShown()) then
+                            ef:Show()
+                        end
+                    end
+                end
+            end
+        end
+    end
+
     -- Replace heavy legacy text/layout redraw with a zero-layout fast path.
-    -- Keep CurrentStepFrame logically shown (alpha=0) so child elementFrames'
-    -- OnUpdate callbacks (used by some RXP step directives) continue to fire!
     if legacy.CurrentStepFrame then
         local csf = legacy.CurrentStepFrame
         csf:SetAlpha(0)
@@ -212,6 +248,7 @@ local function suppressLegacyFrame(rxp)
         end
         csf.UpdateText = function()
             rxp.updateStepText = false
+            ensureActiveElementFramesVisible()
             local activeSteps = legacy.activeSteps
             if type(activeSteps) == "table" then
                 for i = 1, #activeSteps do
@@ -233,6 +270,7 @@ local function suppressLegacyFrame(rxp)
             end
             Killer.RequestRefresh(true, false, false, false)
         end
+        ensureActiveElementFramesVisible()
     end
 
     -- Kill BottomFrame scroll/layout rebuilds & SetStepFrameAnchor completely.
@@ -452,18 +490,31 @@ local function suppressV2UI(rxp)
     if type(rxp.v2) ~= "table" then
         return false
     end
-    local wasEnabled = type(rxp.v2.IsEnabled) == "function" and select(2, pcall(rxp.v2.IsEnabled, rxp.v2)) == true
+    local wasEnabled = (type(rxp.v2.IsGuideWindowEnabled) == "function"
+            and select(2, pcall(rxp.v2.IsGuideWindowEnabled, rxp.v2)) == true)
+        or (type(rxp.v2.IsEnabled) == "function"
+            and select(2, pcall(rxp.v2.IsEnabled, rxp.v2)) == true)
+    rxp.v2.IsGuideWindowEnabled = FALSE_FN
     rxp.v2.IsEnabled = FALSE_FN
     rxp.v2.UpdateGuideWindow = NOOP
     rxp.v2.UpdateActiveStepsFrame = NOOP
     rxp.v2.UpdateActivePartyStepsFrame = NOOP
     rxp.v2.SetActiveStepsFrameAnchor = NOOP
+    if type(rxp.v2.ClearActiveStepEventWatchers) == "function" then
+        pcall(rxp.v2.ClearActiveStepEventWatchers, rxp.v2)
+    end
     if rxp.v2.events then
         silenceModule(rxp.v2.events)
     end
     local v2win = _G.RXPV2GuideWindow
     if v2win then
         hideFrameHard(v2win.frame or v2win)
+    end
+    if type(rxp.v2.GetGuideWindow) == "function" then
+        local ok, gw = pcall(rxp.v2.GetGuideWindow, rxp.v2)
+        if ok and gw then
+            hideFrameHard(gw.frame or gw)
+        end
     end
     if rxp.v2.state and rxp.v2.state.guideWindow then
         hideFrameHard(rxp.v2.state.guideWindow.frame or rxp.v2.state.guideWindow)

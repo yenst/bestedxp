@@ -79,7 +79,7 @@ function ns.PrintDebug()
         tostring(info.inWorld),
         info.tickerAlive or 0,
         tostring(rxp.isHidden),
-        tostring(rxp.v2 and rxp.v2.IsEnabled and rxp.v2:IsEnabled()),
+        tostring(rxp.v2 and ((rxp.v2.IsGuideWindowEnabled and rxp.v2:IsGuideWindowEnabled()) or (rxp.v2.IsEnabled and rxp.v2:IsEnabled()))),
         tostring(legacy and legacy:IsShown()),
         tostring(csf and csf:IsShown()),
         tostring(rxp.updateSteps),

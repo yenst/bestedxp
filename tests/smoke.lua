@@ -399,6 +399,7 @@ local mapUpdateCalls = 0
 local loadedGuideArg = nil
 
 local legacyTickerCancelled = false
+local v2WatchersCleared = false
 local gotoStepCalls = 0
 local windowUpdateCalls = 0
 local mockRXP
@@ -433,6 +434,8 @@ mockRXP = {
     UpdateGotoSteps = function() gotoStepCalls = gotoStepCalls + 1 end,
     v2 = {
         IsEnabled = function() return true end,
+        IsGuideWindowEnabled = function() return true end,
+        ClearActiveStepEventWatchers = function() v2WatchersCleared = true end,
         events = makeMockModule(),
         UpdateGuideWindow = function() error("v2 should be suppressed") end,
     },
@@ -526,7 +529,8 @@ check(ns.Killer.inWorld == true, "inWorld becomes true on PLAYER_ENTERING_WORLD"
 -- 1. Verify Module Killer & UI Suppression ----------------------------------
 check(ns.Killer.attached == true, "Killer attached to RXPGuides")
 check(ns.Killer.uiSuppressed == true, "RXP UI marked suppressed")
-check(mockRXP.v2:IsEnabled() == false, "RXP V2 UI force-disabled")
+check(mockRXP.v2:IsEnabled() == false and mockRXP.v2:IsGuideWindowEnabled() == false, "RXP V2 UI force-disabled (IsEnabled & IsGuideWindowEnabled)")
+check(v2WatchersCleared == true, "RXP V2 active step event watchers cleared on attach")
 check(_G.RXPV2GuideWindow.frame:IsShown() == false, "RXP V2 window hidden")
 check(legacyFrame:IsShown() == true, "legacy RXPFrame stays logically shown so RXP.isHidden stays false")
 check(legacyFrame.CurrentStepFrame:IsShown() == true, "legacy CurrentStepFrame stays logically shown so child element OnUpdates fire")
@@ -560,14 +564,21 @@ check(gotoStepCalls == 1, "headless ticker ran UpdateGotoSteps on even cycle")
 check(invMod.IsFeatureEnabled() == false, "InventoryManager feature disabled")
 check(ns.Killer.GetState() == ns.Killer.GetState(), "Killer.GetState reuses single table")
 
--- 2. Verify legacy UpdateText hook preserves textOnly completion & coalesces
+-- 2. Verify legacy UpdateText hook preserves textOnly completion, re-shows
+-- pooled elementFrames (so .home CONFIRM_BINDER OnUpdate runs), & coalesces
 local renderCount = 0
 ns.Killer.On("steps", function() renderCount = renderCount + 1 end)
+local mockStepFrame = makeFrame("Frame", nil, legacyFrame.CurrentStepFrame)
+mockStepFrame:Hide()
+local mockHomeElFrame = makeFrame("Frame", nil, mockStepFrame)
+mockHomeElFrame:Hide()
+sampleGuide.steps[1].elements[2].frame = mockHomeElFrame
 sampleGuide.steps[1].elements[1].completed = nil
 for _ = 1, 10 do
     legacyFrame.CurrentStepFrame.UpdateText()
 end
 check(sampleGuide.steps[1].elements[1].completed == true, "textOnly element marked completed by fast hook")
+check(mockStepFrame:IsShown() == true and mockHomeElFrame:IsShown() == true, "UpdateText re-shows pooled elementFrame and parent stepframe for OnUpdate directives (.home)")
 check(renderCount == 0, "burst updates deferred until timer flush")
 flushTimers()
 check(renderCount == 1, "10 burst UpdateText calls coalesced into exactly 1 UI render")
