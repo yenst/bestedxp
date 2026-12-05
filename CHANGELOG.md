@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.3
+
+- Automated GitHub & CurseForge release pipeline via BigWigs packager on tag push.
+
 ## v0.1.2
 
 - Fixed making an inn your home (`.home` / `CONFIRM_BINDER`) and Spirit Healer confirmation (`.deathskip`) failing while BestedXP is enabled:
