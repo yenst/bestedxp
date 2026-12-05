@@ -38,8 +38,9 @@ Run `/bxp bench` anytime in-game, or compare A/B with `BestedXP` off vs on using
 
 ## Features
 
-- **Step Card (`BestedXP_Card`):** Flat-dark EllesmereUI styling, collapsible header with `<` / `>` stepping (right-click `>` or Shift+Right-click a row to skip), inline searchable Guide Picker (`G`), clickable checkboxes, sticky-step badges, and compact upcoming steps preview.
-- **Quest Items Bar (`BestedXP_Items`):** Clean horizontal strip for `.use` / `.cast` / macro steps with stack counts, tooltips, and cooldown spirals.
+- **Step Card (`BestedXP_Card`):** Flat-dark EllesmereUI styling with falcon header logo, EllesmereUI header icons, live 2px header progress bar, Background Opacity slider (`0%–100%`), collapsible header, inline searchable Guide Picker, clickable checkboxes, sticky-step badges with one-click dismiss (`×`), `#hidewindow` filtering, and height-aware upcoming steps preview (auto-fills as you resize).
+- **Quest Tracker Replacement:** Optional setting (**Hide quest tracker while a guide is active** / `/bxp tracker`) cleanly hides `EUI_CustomQuestTracker` and Blizzard's `ObjectiveTrackerFrame` while a guide is active (including combat-safe `alpha=0` clamping) and restores only what was visible before.
+- **Quest Items Bar (`BestedXP_Items`):** Clean horizontal strip for `.use` / `.cast` / macro steps with instant icon resolution for uncached custom quest items, stack counts, tooltips, cooldown spirals, and `Bindings.xml` hotkey support (`Use Active Quest Item 1`).
 - **Waypoint Arrow (`BestedXP_Arrow`):** Minimal directional arrow with outlined label & yard readout, turning green when aligned with the waypoint.
 - **Full EllesmereUI Integration:** Live accent/font tracking via `EllesmereUI.RegisterSkin("BestedXP", ...)` and independent Unlock Mode positioning (plus Card width & max-height resizing) for all three elements. Works standalone with matching flat-dark defaults if EllesmereUI isn't installed.
 
@@ -53,6 +54,7 @@ Run `/bxp bench` anytime in-game, or compare A/B with `BestedXP` off vs on using
 - `/bxp next` / `/bxp prev` / `/bxp skip` — step navigation
 - `/bxp min` — collapse/expand step card
 - `/bxp show` / `/bxp hide` — show or hide BestedXP
+- `/bxp tracker` — toggle hiding the quest tracker while a guide is active
 - `/bxp lock` / `/bxp reset` — lock direct dragging or reset Card, Items, and Arrow positions
 
 ## Development

@@ -33,8 +33,9 @@ You can verify live numbers on your own machine anytime with **`/bxp bench`**.
 
 ### What BestedXP Replaces & Kills
 
-- **Step Card (`BestedXP_Card`):** Crisp flat-dark card with recycled row pools, coalesced 1-per-frame redraws, zero `OnUpdate`, clickable checkboxes, sticky-step badges, collapsible header, compact upcoming steps preview, and a fast searchable **Guide Picker** (`G`, closes on `Escape`).
-- **Quest Items Bar (`BestedXP_Items`):** Combat-safe `SecureActionButtonTemplate` strip for `.use` / `.cast` / macro steps. Defers changes cleanly during combat lockdown, updates cooldowns purely on WoW events (zero `OnUpdate`), and skips bag events entirely when no quest item is active.
+- **Step Card (`BestedXP_Card`):** Crisp flat-dark card with recycled row pools, coalesced 1-per-frame redraws, zero `OnUpdate`, clickable checkboxes, sticky-step badges with one-click dismiss, live 2px header progress bar, Background Opacity slider (`0%–100%`), collapsible header with EllesmereUI icons, `#hidewindow` filtering, height-aware upcoming steps preview (auto-fills as you resize), and a fast searchable **Guide Picker** (`Escape` to close).
+- **Quest Tracker Replacement:** Optional toggle (**Hide quest tracker while a guide is active** / `/bxp tracker`) cleanly hides `EUI_CustomQuestTracker` / `ObjectiveTrackerFrame` while a guide is loaded (combat-safe `alpha=0` clamping, non-destructive restore).
+- **Quest Items Bar (`BestedXP_Items`):** Combat-safe `SecureActionButtonTemplate` strip for `.use` / `.cast` / macro steps with instant uncached item icon resolution and keybind support (`Options → Keybindings → AddOns → BestedXP`). Defers changes cleanly during combat lockdown, updates cooldowns purely on WoW events (zero `OnUpdate`), and skips bag events entirely when no quest item is active.
 - **Waypoint Arrow (`BestedXP_Arrow`):** Clean outlined directional arrow + cached step label + yard readout. Detaches `OnUpdate` completely when idle or inside dungeons (`0.000 ms` idle CPU), throttles to 25 Hz when active, and allocates zero Lua strings per yard moved.
 - **RXP Runtime Module Killer:** Disables RXP's legacy & V2 AceGUI windows, replaces its 75 ms `LegacyUpdateLoop` with a lean loading-screen-safe headless loop, and shuts down 8 sidecar modules (each toggleable in Settings):
   - `Targeting` (cancels proximity unitscan ticker, stops targeting chat spam, and restores Blizzard's `ADDON_ACTION_FORBIDDEN` handler)
@@ -51,6 +52,7 @@ You can verify live numbers on your own machine anytime with **`/bxp bench`**.
 - `/bxp next` / `/bxp prev` / `/bxp skip` — step navigation
 - `/bxp min` — collapse/expand step card
 - `/bxp show` / `/bxp hide` — show or hide BestedXP
+- `/bxp tracker` — toggle hiding the quest tracker while a guide is active
 - `/bxp lock` / `/bxp reset` — lock direct dragging or reset all positions
 
 ### Requirements
