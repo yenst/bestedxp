@@ -153,6 +153,10 @@ local function handleSlash(msg)
         Arrow.Refresh()
     elseif cmd == "lock" then
         Card.ToggleLock()
+    elseif cmd == "tracker" then
+        ns.db.replaceQuestTracker = not ns.db.replaceQuestTracker
+        Card.SyncQuestTracker()
+        ns.Print(ns.db.replaceQuestTracker and "Quest tracker hidden while a guide is active." or "Quest tracker restored.")
     elseif cmd == "reset" then
         Card.ResetPosition()
         Items.ResetPosition()
@@ -238,6 +242,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
         Card.SetCombatHidden(true)
     elseif event == "PLAYER_REGEN_ENABLED" then
         Card.SetCombatHidden(false)
+        Card.OnCombatEnd()
         Items.OnCombatEnd()
     end
 end)

@@ -31,6 +31,7 @@ ns.DEFAULTS = {
     showArrow = true,
     progressBar = true,
     stepSound = false,
+    replaceQuestTracker = false,
     width = ns.CARD_DEFAULT_WIDTH,
     maxHeight = ns.CARD_DEFAULT_MAX_HEIGHT,
     itemSize = ns.ITEM_DEFAULT_SIZE,

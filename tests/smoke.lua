@@ -388,6 +388,9 @@ rxpArrow.element = { wx = 100, wy = 200, title = "Go to |cRXP_FRIENDLY_Willem|r"
 _G.RXPItemFrame = makeFrame("Frame", "RXPItemFrame")
 _G.RXPTargetFrame = makeFrame("Frame", "RXPTargetFrame")
 _G.RXPV2GuideWindow = { frame = makeFrame("Frame", "RXPV2GuideWindowFrame") }
+_G.EUI_CustomQuestTracker = makeFrame("Frame", "EUI_CustomQuestTracker")
+_G.ObjectiveTrackerFrame = makeFrame("Frame", "ObjectiveTrackerFrame")
+_G.ObjectiveTrackerFrame:Hide() -- EUI custom tracker already hid Blizzard's tracker
 
 local stepCompletionCalls = 0
 local mapUpdateCalls = 0
@@ -655,6 +658,19 @@ check(ns.Killer.SkipActiveWaypoint() == true and wpEl.skip == true and wpEl.comp
 check(_G.BINDING_HEADER_BESTEDXP == "BestedXP" and type(_G.BestedXP_SkipStep) == "function", "Bindings.xml header & skip global registered")
 check(_G.BestedXPItemButton1 ~= nil, "BestedXPItemButton1 pre-created for keybind")
 check(#_G.Settings.categories == 1 and _G.Settings.categories[1].name == "BestedXP", "Full native WoW Settings category registered")
+
+-- Verify replaceQuestTracker hides EUI_CustomQuestTracker while guide is active,
+-- blocks re-Show attempts, restores ONLY the tracker we hid, and never touches Blizzard's already-hidden tracker.
+check(_G.EUI_CustomQuestTracker:IsShown() == true, "EUI_CustomQuestTracker shown by default")
+BestedXPDB.replaceQuestTracker = true
+ns.Card.SyncQuestTracker()
+check(_G.EUI_CustomQuestTracker:IsShown() == false, "EUI_CustomQuestTracker hidden when guide active and setting enabled")
+_G.EUI_CustomQuestTracker:Show()
+check(_G.EUI_CustomQuestTracker:IsShown() == false, "OnShow hook keeps tracker hidden while suppressed")
+BestedXPDB.replaceQuestTracker = false
+ns.Card.SyncQuestTracker()
+check(_G.EUI_CustomQuestTracker:IsShown() == true, "EUI_CustomQuestTracker restored when setting turned off")
+check(_G.ObjectiveTrackerFrame:IsShown() == false, "already-hidden ObjectiveTrackerFrame stays untouched on restore")
 
 -- Verify PLAYER_LEAVING_WORLD pauses ticker again
 onEvent(eventFrame, "PLAYER_LEAVING_WORLD")

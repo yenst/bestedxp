@@ -41,6 +41,68 @@ local unlockActive = false
 local wasShownBeforeUnlock = false
 local resizing = false
 local resizeStartX, resizeStartY, resizeStartW, resizeStartH = 0, 0, 0, 0
+local trackerSuppressed = false
+local pendingTrackerSync = false
+local hiddenTrackers = {}
+local TRACKER_NAMES = { "EUI_CustomQuestTracker", "ObjectiveTrackerFrame", "QuestWatchFrame" }
+
+local function syncQuestTracker(hasGuide)
+    if InCombatLockdown and InCombatLockdown() then
+        pendingTrackerSync = true
+        return
+    end
+    pendingTrackerSync = false
+
+    if hasGuide == nil then
+        local st = Killer.GetState()
+        local g = st and st.guide
+        hasGuide = g ~= nil and not g.empty and (st.totalSteps or 0) > 0
+    end
+
+    local shouldHide = (ns.db and ns.db.enabled ~= false and ns.db.replaceQuestTracker == true)
+        and hasGuide == true
+        and not unlockActive
+
+    trackerSuppressed = shouldHide
+
+    if shouldHide then
+        for i = 1, #TRACKER_NAMES do
+            local f = _G[TRACKER_NAMES[i]]
+            if f and f.Hide then
+                if f.HookScript and not f._bxpTrackerHooked then
+                    f._bxpTrackerHooked = true
+                    f:HookScript("OnShow", function(self)
+                        if trackerSuppressed and not (InCombatLockdown and InCombatLockdown()) then
+                            hiddenTrackers[self] = true
+                            self:Hide()
+                        end
+                    end)
+                end
+                if f.IsShown and f:IsShown() then
+                    hiddenTrackers[f] = true
+                    f:Hide()
+                end
+            end
+        end
+    else
+        for f in pairs(hiddenTrackers) do
+            hiddenTrackers[f] = nil
+            if f and f.Show then
+                f:Show()
+            end
+        end
+    end
+end
+
+function Card.SyncQuestTracker()
+    syncQuestTracker(nil)
+end
+
+function Card.OnCombatEnd()
+    if pendingTrackerSync then
+        syncQuestTracker(nil)
+    end
+end
 
 -- Dimension & position helpers ----------------------------------------------
 
@@ -508,6 +570,7 @@ local function renderLayout()
     local state = Killer.GetState()
     local guide = state and state.guide
     local hasGuide = guide and not guide.empty and (state.totalSteps or 0) > 0
+    syncQuestTracker(hasGuide)
 
     -- Update 2px top accent strip as a live guide progress bar (or full width if disabled).
     local barMaxW = math.max(1, w - 2)
@@ -857,6 +920,7 @@ function Card.Hide()
     if frame then
         frame:Hide()
     end
+    syncQuestTracker(false)
 end
 
 function Card.SetCombatHidden(inCombat)
