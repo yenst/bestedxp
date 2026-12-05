@@ -220,7 +220,9 @@ local function buildWindow()
     end
 
     local sub = W.Text(win, 11, Theme.muted)
+    sub:SetWordWrap(true)
     sub:SetPoint("TOPLEFT", win, "TOPLEFT", PAD, -34)
+    sub:SetPoint("RIGHT", win, "RIGHT", -PAD, 0)
     sub:SetText("Position & size are also adjustable in EllesmereUI Unlock Mode.")
 
     local neededH = populateBody(win, -56, colW, true)
@@ -257,10 +259,12 @@ function SettingsUI.RegisterNative()
     title:SetText(ns.TITLE)
 
     local desc = W.Text(panel, 11, Theme.muted)
+    desc:SetWordWrap(true)
     desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+    desc:SetPoint("RIGHT", panel, "RIGHT", -PAD, 0)
     desc:SetText("Ultra-lightweight EllesmereUI frontend & runtime module killer for RestedXP Guides. Position & size are also adjustable in EllesmereUI Unlock Mode.")
 
-    populateBody(panel, -60, 270, true)
+    populateBody(panel, -74, 270, true)
 
     panel:HookScript("OnShow", function()
         SettingsUI.Refresh()
