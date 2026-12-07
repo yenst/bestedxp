@@ -21,6 +21,7 @@ check(db.killModules.targeting == true, "default nested killModules preserved")
 check(db.killModules.tips == false, "user nested killModules override preserved")
 check(db.killModules.width == nil and db.killModules.maxHeight == nil, "ApplyDefaults does not pollute killModules with top-level clamps")
 check(db.showUpcoming == true and db.showItems == true and db.showArrow == true, "default toggles set")
+check(db.expandUpwards == false, "expandUpwards defaults to false")
 
 -- 2. FormatRXPText token replacement, inline NPC ID stripping, and caching
 local raw = "  Kill |cRXP_ENEMY_Skypriest Aanders::256966|r and talk to npc:Deputy Willem:823  "
@@ -114,5 +115,21 @@ p, rp, x, y, changed = ns.NormalizeTopAnchor("TOPRIGHT", "TOPRIGHT", -32, -160, 
 check(p == "TOPRIGHT" and rp == "TOPRIGHT" and x == -32 and y == -160 and changed == false, "TOPRIGHT stays unchanged")
 p, rp, x, y, changed = ns.NormalizeTopAnchor("TOP", "CENTER", 500, 310, 120)
 check(p == "TOP" and rp == "CENTER" and x == 500 and y == 310 and changed == false, "TOP stays unchanged regardless of height")
+
+-- 9. NormalizeBottomAnchor converts CENTER/LEFT/RIGHT/TOP* into BOTTOM* anchors
+p, rp, x, y, changed = ns.NormalizeBottomAnchor("CENTER", "CENTER", 500, 100, 420)
+check(p == "BOTTOM" and rp == "CENTER" and x == 500 and y == -110 and changed == true, "CENTER converts to BOTTOM shifted by -H/2")
+p, rp, x, y, changed = ns.NormalizeBottomAnchor("LEFT", "LEFT", 40, -20, 300)
+check(p == "BOTTOMLEFT" and rp == "LEFT" and x == 40 and y == -170 and changed == true, "LEFT converts to BOTTOMLEFT shifted by -H/2")
+p, rp, x, y, changed = ns.NormalizeBottomAnchor("TOPRIGHT", "TOPRIGHT", -32, -160, 400)
+check(p == "BOTTOMRIGHT" and rp == "TOPRIGHT" and x == -32 and y == -560 and changed == true, "TOPRIGHT converts to BOTTOMRIGHT shifted by -H")
+p, rp, x, y, changed = ns.NormalizeBottomAnchor("BOTTOMRIGHT", "BOTTOMRIGHT", -32, 160, 400)
+check(p == "BOTTOMRIGHT" and rp == "BOTTOMRIGHT" and x == -32 and y == 160 and changed == false, "BOTTOMRIGHT stays unchanged")
+p, rp, x, y, changed = ns.NormalizeBottomAnchor("BOTTOM", "CENTER", 500, -110, 120)
+check(p == "BOTTOM" and rp == "CENTER" and x == 500 and y == -110 and changed == false, "BOTTOM stays unchanged regardless of height")
+-- Round-trip TOP <-> BOTTOM preserves exact coordinates
+local bp, brp, bx, by = ns.NormalizeBottomAnchor("TOPRIGHT", "TOPRIGHT", -32, -160, 300)
+local tp, trp, tx, ty = ns.NormalizeTopAnchor(bp, brp, bx, by, 300)
+check(tp == "TOPRIGHT" and trp == "TOPRIGHT" and tx == -32 and ty == -160, "TOP -> BOTTOM -> TOP round-trip preserves exact position")
 
 print(string.format("unit tests OK (%d assertions)", passed))

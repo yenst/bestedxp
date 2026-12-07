@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.ADDON = ADDON
 ns.TITLE = "BestedXP"
-ns.VERSION = "0.1.3"
+ns.VERSION = "0.1.4"
 
 ns.CARD_MIN_WIDTH = 220
 ns.CARD_MAX_WIDTH = 520
@@ -27,6 +27,7 @@ ns.DEFAULTS = {
     hideInCombat = false,
     showUpcoming = true,
     autoFillUpcoming = true,
+    expandUpwards = false,
     upcomingCount = 6,
     showItems = true,
     showArrow = true,
@@ -344,6 +345,36 @@ function ns.NormalizeTopAnchor(point, relPoint, x, y, height)
     local ny = tonumber(y) or 0
     if not info then
         return "TOPRIGHT", "TOPRIGHT", -32, -160, true
+    end
+    local nrp = relPoint or point
+    if info.factor == 0 then
+        return info.point, nrp, nx, math.floor(ny + 0.5), false
+    end
+    local h = tonumber(height) or 0
+    return info.point, nrp, nx, math.floor(ny + (h * info.factor) + 0.5), true
+end
+
+-- Converts any WoW anchor point into a bottom-anchored equivalent (BOTTOMLEFT,
+-- BOTTOM, BOTTOMRIGHT) for a frame of the given height so resizing height
+-- always grows upward from a fixed bottom header. Returns point, relPoint, x, y, changed.
+local BOTTOM_ANCHOR_MAP = {
+    BOTTOMLEFT = { point = "BOTTOMLEFT", factor = 0 },
+    BOTTOM = { point = "BOTTOM", factor = 0 },
+    BOTTOMRIGHT = { point = "BOTTOMRIGHT", factor = 0 },
+    LEFT = { point = "BOTTOMLEFT", factor = -0.5 },
+    CENTER = { point = "BOTTOM", factor = -0.5 },
+    RIGHT = { point = "BOTTOMRIGHT", factor = -0.5 },
+    TOPLEFT = { point = "BOTTOMLEFT", factor = -1 },
+    TOP = { point = "BOTTOM", factor = -1 },
+    TOPRIGHT = { point = "BOTTOMRIGHT", factor = -1 },
+}
+
+function ns.NormalizeBottomAnchor(point, relPoint, x, y, height)
+    local info = BOTTOM_ANCHOR_MAP[point]
+    local nx = math.floor((tonumber(x) or 0) + 0.5)
+    local ny = tonumber(y) or 0
+    if not info then
+        return "BOTTOMRIGHT", "BOTTOMRIGHT", -32, 160, true
     end
     local nrp = relPoint or point
     if info.factor == 0 then

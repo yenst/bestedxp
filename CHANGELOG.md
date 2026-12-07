@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.4
+
+- Added **"Expand steps upwards from header"** setting (`Display & Feel` in `/bxp settings` and Blizzard Options):
+  - Anchors the Step Card header at the bottom so steps expand/collapse upwards above the header without shifting its position.
+  - Preserves on-screen position when toggling direction, supports direct drag/resize and EllesmereUI Unlock Mode bottom-anchor normalization, and flips the collapse/expand arrow and header progress bar to match.
+- Parented the 2px header progress bar directly to the header frame so it renders crisply above the solid header background.
+
 ## v0.1.3
 
 - Automated GitHub & CurseForge release pipeline via BigWigs packager on tag push.

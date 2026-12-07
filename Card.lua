@@ -215,6 +215,48 @@ local function applyBackgroundAlpha()
     end
 end
 
+local lastExpandUpwards = nil
+
+local function isExpandUpwards()
+    return ns.db and ns.db.expandUpwards == true
+end
+
+local function normalizeAnchor(point, relPoint, x, y, height)
+    if isExpandUpwards() then
+        return ns.NormalizeBottomAnchor(point, relPoint, x, y, height)
+    end
+    return ns.NormalizeTopAnchor(point, relPoint, x, y, height)
+end
+
+local function applyChromeLayout()
+    if not (frame and header and headerLine and body) then
+        return
+    end
+    local up = isExpandUpwards()
+    if lastExpandUpwards == up then
+        return
+    end
+    lastExpandUpwards = up
+    header:ClearAllPoints()
+    headerLine:ClearAllPoints()
+    body:ClearAllPoints()
+    if up then
+        header:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+        header:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+        headerLine:SetPoint("BOTTOMLEFT", header, "TOPLEFT", 0, 0)
+        headerLine:SetPoint("BOTTOMRIGHT", header, "TOPRIGHT", 0, 0)
+        body:SetPoint("TOPLEFT", frame, "TOPLEFT", BODY_PAD_X, -BODY_PAD_Y)
+        body:SetPoint("BOTTOMRIGHT", header, "TOPRIGHT", -BODY_PAD_X, BODY_PAD_Y)
+    else
+        header:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
+        header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
+        headerLine:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, 0)
+        headerLine:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, 0)
+        body:SetPoint("TOPLEFT", header, "BOTTOMLEFT", BODY_PAD_X, -BODY_PAD_Y)
+        body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -BODY_PAD_X, BODY_PAD_Y)
+    end
+end
+
 local function savePosition(point, relPoint, x, y)
     if not ns.db then
         return
@@ -222,16 +264,36 @@ local function savePosition(point, relPoint, x, y)
     ns.db.pos = { point = point, relPoint = relPoint, x = x, y = y }
 end
 
-local function pinTopLeft()
-    if not frame or not frame.GetLeft or not frame.GetTop or not UIParent or not UIParent.GetTop then
+local function pinAnchorCorner()
+    if not frame or not frame.GetLeft or not UIParent then
         return false
     end
-    local left, top, uiTop = frame:GetLeft(), frame:GetTop(), UIParent:GetTop()
-    if not (left and top and uiTop) then
+    local left = frame:GetLeft()
+    if not left then
         return false
     end
     local uiLeft = (UIParent.GetLeft and UIParent:GetLeft()) or 0
     local x = math.floor((left - uiLeft) + 0.5)
+    if isExpandUpwards() then
+        if not (frame.GetBottom and UIParent.GetBottom) then
+            return false
+        end
+        local bottom, uiBottom = frame:GetBottom(), UIParent:GetBottom()
+        if not (bottom and uiBottom) then
+            return false
+        end
+        local y = math.floor((bottom - uiBottom) + 0.5)
+        frame:ClearAllPoints()
+        frame:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x, y)
+        return true
+    end
+    if not (frame.GetTop and UIParent.GetTop) then
+        return false
+    end
+    local top, uiTop = frame:GetTop(), UIParent:GetTop()
+    if not (top and uiTop) then
+        return false
+    end
     local y = math.floor((top - uiTop) + 0.5)
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x, y)
@@ -252,12 +314,12 @@ local function saveCurrentPoint()
     end
     local point, _, relPoint, x, y = frame:GetPoint(1)
     if point then
-        local np, nrp, nx, ny = ns.NormalizeTopAnchor(point, relPoint, x, y, currentCardHeight())
+        local np, nrp, nx, ny = normalizeAnchor(point, relPoint, x, y, currentCardHeight())
         savePosition(np, nrp, nx, ny)
     end
 end
 
-local function ensureTopAnchored(persist)
+local function ensureAnchored(persist)
     if not frame or not frame.GetPoint then
         return false
     end
@@ -265,7 +327,7 @@ local function ensureTopAnchored(persist)
     if not point then
         return false
     end
-    local np, nrp, nx, ny, changed = ns.NormalizeTopAnchor(point, relPoint, x, y, currentCardHeight())
+    local np, nrp, nx, ny, changed = normalizeAnchor(point, relPoint, x, y, currentCardHeight())
     if not changed then
         return false
     end
@@ -282,7 +344,7 @@ local function saveNormalizedPosition(point, relPoint, x, y, refHeight)
         return
     end
     local h = (type(refHeight) == "number" and refHeight > 0) and refHeight or currentCardHeight()
-    local np, nrp, nx, ny = ns.NormalizeTopAnchor(point, relPoint, x, y, h)
+    local np, nrp, nx, ny = normalizeAnchor(point, relPoint, x, y, h)
     savePosition(np, nrp, nx, ny)
     if frame then
         frame:ClearAllPoints()
@@ -294,7 +356,7 @@ local function setCardHeight(h)
     if not frame then
         return
     end
-    ensureTopAnchored(not unlockActive)
+    ensureAnchored(not unlockActive)
     frame:SetHeight(h)
 end
 
@@ -305,11 +367,13 @@ local function applyPosition()
     frame:ClearAllPoints()
     local pos = ns.db and ns.db.pos
     if pos and pos.point then
-        local np, nrp, nx, ny, changed = ns.NormalizeTopAnchor(pos.point, pos.relPoint, pos.x, pos.y, cardMaxHeight())
+        local np, nrp, nx, ny, changed = normalizeAnchor(pos.point, pos.relPoint, pos.x, pos.y, cardMaxHeight())
         if changed then
             savePosition(np, nrp, nx, ny)
         end
         frame:SetPoint(np, UIParent, nrp, nx, ny)
+    elseif isExpandUpwards() then
+        frame:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -32, 160)
     else
         frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -32, -160)
     end
@@ -716,11 +780,13 @@ local function renderLayout()
     local w = cardWidth()
     local maxH = cardMaxHeight()
     local minimized = ns.db and ns.db.minimized == true
+    local up = isExpandUpwards()
+    applyChromeLayout()
     frame:SetWidth(w)
     if minimized then
-        minBtn:SetIcon(W.EUI_ICONS.expand, "+")
+        minBtn:SetIcon(up and W.EUI_ICONS.collapse or W.EUI_ICONS.expand, "+")
     else
-        minBtn:SetIcon(W.EUI_ICONS.collapse, "-")
+        minBtn:SetIcon(up and W.EUI_ICONS.expand or W.EUI_ICONS.collapse, "-")
     end
 
     local state = Killer.GetState()
@@ -728,17 +794,19 @@ local function renderLayout()
     local hasGuide = guide and not guide.empty and (state.totalSteps or 0) > 0
     syncQuestTracker(hasGuide)
 
-    -- Update 2px top accent strip as a live guide progress bar (or full width if disabled).
+    -- Update 2px header accent strip as a live guide progress bar (or full width if disabled).
     local barMaxW = math.max(1, w - 2)
+    local barLeft = up and "BOTTOMLEFT" or "TOPLEFT"
+    local barRight = up and "BOTTOMRIGHT" or "TOPRIGHT"
     if hasGuide and (not ns.db or ns.db.progressBar ~= false) then
         local frac = ns.Clamp((state.currentStep or 1) / math.max(1, state.totalSteps or 1), 0.04, 1)
         accentBar:ClearAllPoints()
-        accentBar:SetPoint("TOPLEFT", 1, -1)
+        accentBar:SetPoint(barLeft, header, barLeft, 0, 0)
         accentBar:SetWidth(math.max(2, math.floor(barMaxW * frac + 0.5)))
     else
         accentBar:ClearAllPoints()
-        accentBar:SetPoint("TOPLEFT", 1, -1)
-        accentBar:SetPoint("TOPRIGHT", -1, -1)
+        accentBar:SetPoint(barLeft, header, barLeft, 0, 0)
+        accentBar:SetPoint(barRight, header, barRight, 0, 0)
     end
 
     if hasGuide then
@@ -963,7 +1031,7 @@ local function onUnlockModeChanged(active)
         frame:Show()
         return
     end
-    ensureTopAnchored(true)
+    ensureAnchored(true)
     renderLayout()
     if not wasShownBeforeUnlock and ns.db and not ns.db.enabled then
         frame:Hide()
@@ -1055,11 +1123,26 @@ function Card.SetBackgroundAlpha(alpha)
     end
 end
 
+function Card.SetExpandUpwards(enabled)
+    if not ns.db then
+        return
+    end
+    local val = enabled == true
+    if ns.db.expandUpwards == val then
+        return
+    end
+    ns.db.expandUpwards = val
+    if frame then
+        ensureAnchored(true)
+        renderLayout()
+    end
+end
+
 function Card.ToggleMinimized()
     if not ns.db then
         return
     end
-    ensureTopAnchored(true)
+    ensureAnchored(true)
     ns.db.minimized = not ns.db.minimized
     renderLayout()
     saveCurrentPoint()
@@ -1124,14 +1207,8 @@ function Card.Init()
     frame:EnableMouse(true)
     frame:SetSize(cardWidth(), cardMaxHeight())
 
-    -- Crisp 2px top accent bar (matches EllesmereUI / Raccoon polish)
-    accentBar = frame:CreateTexture(nil, "OVERLAY")
-    accentBar:SetHeight(2)
-    accentBar:SetPoint("TOPLEFT", 1, -1)
-    accentBar:SetPoint("TOPRIGHT", -1, -1)
-    accentBar:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.9)
-
     header = CreateFrame("Frame", nil, frame)
+    frame.header = header
     header:SetHeight(HEADER_HEIGHT)
     header:SetPoint("TOPLEFT", 1, -1)
     header:SetPoint("TOPRIGHT", -1, -1)
@@ -1141,6 +1218,13 @@ function Card.Init()
     header:EnableMouse(true)
     header:RegisterForDrag("LeftButton")
 
+    -- Crisp 2px header accent bar (live guide progress bar on outer edge of header)
+    accentBar = header:CreateTexture(nil, "OVERLAY")
+    accentBar:SetHeight(2)
+    accentBar:SetPoint("TOPLEFT", header, "TOPLEFT", 0, 0)
+    accentBar:SetPoint("TOPRIGHT", header, "TOPRIGHT", 0, 0)
+    accentBar:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.9)
+
     header:SetScript("OnDragStart", function()
         if ns.db and ns.db.locked then
             return
@@ -1149,7 +1233,7 @@ function Card.Init()
     end)
     header:SetScript("OnDragStop", function()
         frame:StopMovingOrSizing()
-        pinTopLeft()
+        pinAnchorCorner()
         saveCurrentPoint()
     end)
 
@@ -1159,7 +1243,7 @@ function Card.Init()
             return
         end
         resizing = true
-        pinTopLeft()
+        pinAnchorCorner()
         local cx, cy = GetCursorPosition()
         local s = frame:GetEffectiveScale() or 1
         resizeStartX, resizeStartY = cx / s, cy / s
@@ -1172,7 +1256,7 @@ function Card.Init()
             local nx, ny = GetCursorPosition()
             local es = frame:GetEffectiveScale() or 1
             local dw = (nx / es) - resizeStartX
-            local dh = resizeStartY - (ny / es)
+            local dh = isExpandUpwards() and ((ny / es) - resizeStartY) or (resizeStartY - (ny / es))
             Card.SetWidth(resizeStartW + dw)
             Card.SetMaxHeight(resizeStartH + dh)
         end)
@@ -1307,6 +1391,7 @@ function Card.Init()
         Card.Refresh()
     end)
 
+    applyChromeLayout()
     applyPosition()
     applyBackgroundAlpha()
     registerWithEllesmere()

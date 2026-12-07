@@ -94,6 +94,7 @@ local function makeFrame(ftype, name, parent, template)
     function f:GetHeight() return self._h end
     function f:GetLeft() return 100 end
     function f:GetTop() return 600 end
+    function f:GetBottom() return 600 - (self._h or 200) end
     function f:SetScale(s) self._scale = s end
     function f:GetScale() return self._scale end
     function f:GetEffectiveScale() return self._scale end
@@ -172,6 +173,7 @@ _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
 _G.UIParent = makeFrame("Frame", "UIParent")
 _G.UIParent._h = 1080
 _G.UIParent.GetTop = function() return 1080 end
+_G.UIParent.GetBottom = function() return 0 end
 _G.UISpecialFrames = {}
 _G.UnitIsGhost = function() return false end
 _G.UnitLevel = function() return 10 end
@@ -617,6 +619,39 @@ ns.Card.SetMaxHeight(420)
 local pFixed, _, rpFixed, xFixed, yFixed = cardFrame:GetPoint(1)
 check(pFixed == "TOP" and rpFixed == "CENTER" and xFixed == 450 and yFixed == math.floor(50 + hBeforeCenterFix * 0.5 + 0.5),
     "Card.Refresh converts live CENTER anchor to TOP before changing height")
+
+-- Expand steps upwards mode: bottom-anchored header, steps grow upwards from header
+local hBeforeUp = cardFrame:GetHeight()
+local _, _, rpUpStart, xUpStart, yUpStart = cardFrame:GetPoint(1)
+ns.Card.SetExpandUpwards(true)
+local pUp, _, rpUp, xUp, yUp = cardFrame:GetPoint(1)
+check(BestedXPDB.expandUpwards == true, "SetExpandUpwards(true) updates BestedXPDB.expandUpwards")
+check(pUp == "BOTTOM" and rpUp == rpUpStart and xUp == xUpStart and yUp == math.floor(yUpStart - hBeforeUp + 0.5),
+    "SetExpandUpwards(true) converts TOP anchor to BOTTOM without moving card on screen")
+local hdrPoint = cardFrame.header and cardFrame.header:GetPoint(1)
+check(hdrPoint == "BOTTOMLEFT" or hdrPoint == "BOTTOMRIGHT", "Header moves to bottom of card in expandUpwards mode")
+ns.Card.SetMaxHeight(180)
+local pUpShrink, _, rpUpShrink, xUpShrink, yUpShrink = cardFrame:GetPoint(1)
+check(pUpShrink == "BOTTOM" and rpUpShrink == rpUp and xUpShrink == xUp and yUpShrink == yUp,
+    "Shrinking/growing card in expandUpwards mode keeps BOTTOM anchor and header fixed")
+ns.Card.ToggleMinimized()
+local pUpMin, _, rpUpMin, xUpMin, yUpMin = cardFrame:GetPoint(1)
+check(BestedXPDB.minimized == true and pUpMin == "BOTTOM" and rpUpMin == rpUp and xUpMin == xUp and yUpMin == yUp,
+    "Minimizing in expandUpwards mode collapses downwards into fixed bottom header")
+ns.Card.ToggleMinimized()
+check(BestedXPDB.minimized == false, "Unminimizing in expandUpwards mode restores expanded state")
+unlockElements["BestedXP_Card"].savePos("BestedXP_Card", "CENTER", "CENTER", 500, 100)
+check(BestedXPDB.pos.point == "BOTTOM" and BestedXPDB.pos.relPoint == "CENTER" and BestedXPDB.pos.x == 500 and BestedXPDB.pos.y == 10,
+    "Unlock Mode CENTER savePos normalizes to BOTTOM anchor in expandUpwards mode")
+ns.Card.SetMaxHeight(420)
+local hBeforeDown = cardFrame:GetHeight()
+local _, _, rpDownStart, xDownStart, yDownStart = cardFrame:GetPoint(1)
+ns.Card.SetExpandUpwards(false)
+local pDown, _, rpDown, xDown, yDown = cardFrame:GetPoint(1)
+check(BestedXPDB.expandUpwards == false and pDown == "TOP" and rpDown == rpDownStart and xDown == xDownStart and yDown == math.floor(yDownStart + hBeforeDown + 0.5),
+    "SetExpandUpwards(false) restores TOP anchor without moving card on screen")
+local hdrPointDown = cardFrame.header and cardFrame.header:GetPoint(1)
+check(hdrPointDown == "TOPLEFT" or hdrPointDown == "TOPRIGHT", "Header moves back to top of card when expandUpwards disabled")
 
 ns.Card.SetBackgroundAlpha(0.5)
 check(BestedXPDB.bgAlpha == 0.5, "SetBackgroundAlpha updates BestedXPDB.bgAlpha")
