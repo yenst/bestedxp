@@ -1,8 +1,8 @@
 local _, ns = ...
 
--- Native Blizzard Options -> AddOns -> BestedXP settings panel AND flat-dark
--- standalone settings window (/bxp settings), sharing a single synced control
--- registry so changes in either view update both immediately.
+-- Tabbed Settings UI shared across both the native Blizzard Options panel
+-- (Options -> AddOns -> BestedXP) and the standalone /bxp settings window.
+-- Organized into 4 clean sections: General, Widgets, Party, Performance.
 
 local Theme = ns.Theme
 local W = ns.W
@@ -12,16 +12,24 @@ local SettingsUI = {}
 ns.Settings = SettingsUI
 
 local PAD = 16
+local TAB_BAR_H = 26
 local win
 local categoryID = nil
 local syncers = {}
+
+local TABS = {
+    { id = "general", label = "General" },
+    { id = "widgets", label = "Widgets" },
+    { id = "party", label = "Party" },
+    { id = "performance", label = "Performance" },
+}
 
 local KILL_OPTIONS = {
     { key = "targeting", label = "Kill Targeting (proximity ticker + unitscan)" },
     { key = "inventory", label = "Kill InventoryManager (bag/loot/junk hooks)" },
     { key = "itemUpgrades", label = "Kill ItemUpgrades & AH Scanner" },
     { key = "levelingTracker", label = "Kill LevelingTracker (splits/inspect)" },
-    { key = "communications", label = "Kill Communications (party sync/comms)" },
+    { key = "communications", label = "Kill Communications (disables party step sync)" },
     { key = "talents", label = "Kill Talents overlay" },
     { key = "tips", label = "Kill Tips (movement/actionbar hooks)" },
     { key = "vendorTreasures", label = "Kill VendorTreasures scanner" },
@@ -72,62 +80,88 @@ local function addToggle(parent, x, y, width, label, getVal, onChange)
     return cb
 end
 
--- Populates both columns (twoColumn=true for native WoW Options canvas,
--- twoColumn=false for compact /bxp settings popup).
-local function populateBody(parent, topY, colW, twoColumn)
-    local leftX = PAD
-    local y = topY
+local function addSectionHeader(parent, x, y, text)
+    local hdr = W.Text(parent, 11, Theme.accent)
+    hdr:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    hdr:SetText(text)
+    addSync(function()
+        hdr:SetTextColor(unpack(Theme.accent))
+    end)
+    return hdr
+end
 
-    local layoutHdr = W.Text(parent, 11, Theme.accent)
-    layoutHdr:SetPoint("TOPLEFT", parent, "TOPLEFT", leftX, y)
-    layoutHdr:SetText("Layout & Sizing")
+local function addSegmentedRow(parent, x, y, label, options, getSelected, onSelect)
+    local lbl = W.Text(parent, 11, Theme.text)
+    lbl:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 4)
+    lbl:SetText(label)
+
+    local prevBtn = nil
+    for i = 1, #options do
+        local opt = options[i]
+        local btn = W.Button(parent, opt.label, opt.width or 82, 20, function()
+            onSelect(opt.value)
+            SettingsUI.Refresh()
+        end)
+        if prevBtn then
+            btn:SetPoint("LEFT", prevBtn, "RIGHT", 6, 0)
+        else
+            btn:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 104, y)
+        end
+        addSync(function()
+            btn:SetSelected(getSelected() == opt.value, Theme.muted)
+        end)
+        prevBtn = btn
+    end
+end
+
+-- Tab page builders ---------------------------------------------------------
+
+local function buildGeneralTab(page, colW)
+    local leftX = 0
+    local rightX = colW + 24
+    local y = 0
+
+    addSectionHeader(page, leftX, y, "Layout & Sizing")
     y = y - 18
 
-    addSlider(parent, leftX, y, colW, "Card Width", ns.CARD_MIN_WIDTH, ns.CARD_MAX_WIDTH, 10,
+    addSlider(page, leftX, y, colW, "Card Width", ns.CARD_MIN_WIDTH, ns.CARD_MAX_WIDTH, 10,
         function(v) return tostring(v) .. " px" end,
         function() return ns.db.width end,
         function(v) ns.Card.SetWidth(v) end)
-    y = y - 40
+    y = y - 38
 
-    addSlider(parent, leftX, y, colW, "Card Max Height", ns.CARD_MIN_HEIGHT, ns.CARD_MAX_HEIGHT, 10,
+    addSlider(page, leftX, y, colW, "Card Max Height", ns.CARD_MIN_HEIGHT, ns.CARD_MAX_HEIGHT, 10,
         function(v) return tostring(v) .. " px" end,
         function() return ns.db.maxHeight end,
         function(v) ns.Card.SetMaxHeight(v) end)
-    y = y - 40
+    y = y - 38
 
-    addSlider(parent, leftX, y, colW, "Background Opacity", 0, 100, 5,
+    addSlider(page, leftX, y, colW, "Font Size", ns.FONT_MIN_SIZE, ns.FONT_MAX_SIZE, 1,
+        function(v) return tostring(v) .. " px" end,
+        function() return ns.db.fontSize end,
+        function(v) ns.Card.SetFontSize(v) end)
+    y = y - 38
+
+    addSlider(page, leftX, y, colW, "Background Opacity", 0, 100, 5,
         function(v) return tostring(v) .. "%" end,
         function() return math.floor(((ns.db.bgAlpha ~= nil and ns.db.bgAlpha or 0.96) * 100) + 0.5) end,
         function(v) ns.Card.SetBackgroundAlpha(v / 100) end)
-    y = y - 40
+    y = y - 38
 
-    addSlider(parent, leftX, y, colW, "Upcoming Steps Preview", 0, 20, 1,
+    addSlider(page, leftX, y, colW, "Upcoming Steps Preview", 0, 20, 1,
         function(v) return tostring(v) end,
         function() return ns.db.upcomingCount end,
         function(v)
             ns.db.upcomingCount = v
             ns.Card.Refresh()
         end)
-    y = y - 40
+    y = y - 38
 
-    addSlider(parent, leftX, y, colW, "Quest Item Size", ns.ITEM_MIN_SIZE, ns.ITEM_MAX_SIZE, 2,
-        function(v) return tostring(v) .. " px" end,
-        function() return ns.db.itemSize end,
-        function(v) ns.Items.SetButtonSize(v) end)
-    y = y - 40
+    local ry = 0
+    addSectionHeader(page, rightX, ry, "Display & Feel")
+    ry = ry - 18
 
-    addSlider(parent, leftX, y, colW, "Arrow Scale", ns.ARROW_MIN_SCALE, ns.ARROW_MAX_SCALE, 0.1,
-        function(v) return string.format("%.1fx", v) end,
-        function() return ns.db.arrowScale end,
-        function(v) ns.Arrow.SetScale(v) end)
-    y = y - 44
-
-    local feelHdr = W.Text(parent, 11, Theme.accent)
-    feelHdr:SetPoint("TOPLEFT", parent, "TOPLEFT", leftX, y)
-    feelHdr:SetText("Display & Feel")
-    y = y - 18
-
-    local displayToggles = {
+    local toggles = {
         { "Show upcoming steps preview",
             function() return ns.db.showUpcoming ~= false end,
             function(v) ns.db.showUpcoming = v; ns.Card.Refresh() end },
@@ -140,12 +174,6 @@ local function populateBody(parent, topY, colW, twoColumn)
         { "Show 2px header progress bar",
             function() return ns.db.progressBar ~= false end,
             function(v) ns.db.progressBar = v; ns.Card.Refresh() end },
-        { "Show quest items bar",
-            function() return ns.db.showItems ~= false end,
-            function(v) ns.db.showItems = v; ns.Items.Refresh() end },
-        { "Show waypoint arrow",
-            function() return ns.db.showArrow ~= false end,
-            function(v) ns.db.showArrow = v; ns.Arrow.Refresh() end },
         { "Play subtle sound on step advance",
             function() return ns.db.stepSound == true end,
             function(v) ns.db.stepSound = v end },
@@ -159,75 +187,303 @@ local function populateBody(parent, topY, colW, twoColumn)
             function() return ns.db.locked == true end,
             function(v) ns.db.locked = v end },
     }
-    for i = 1, #displayToggles do
-        local spec = displayToggles[i]
-        addToggle(parent, leftX, y, colW, spec[1], spec[2], spec[3])
-        y = y - 22
+    for i = 1, #toggles do
+        local spec = toggles[i]
+        addToggle(page, rightX, ry, colW, spec[1], spec[2], spec[3])
+        ry = ry - 23
     end
 
-    local rightX = twoColumn and (leftX + colW + 28) or leftX
-    local ry = twoColumn and topY or (y - 10)
+    ry = ry - 8
+    local guideBtn = W.Button(page, "Select Guide", 118, 22, function()
+        ns.Card.ToggleGuidePicker()
+    end)
+    guideBtn:SetPoint("TOPLEFT", page, "TOPLEFT", rightX, ry)
+    ry = ry - 28
 
-    local kHdr = W.Text(parent, 11, Theme.accent)
-    kHdr:SetPoint("TOPLEFT", parent, "TOPLEFT", rightX, ry)
-    kHdr:SetText("RXP Runtime Module Killer")
-    ry = ry - 14
+    return math.max(-y, -ry)
+end
 
-    local kSub = W.Text(parent, 10, Theme.muted)
-    kSub:SetPoint("TOPLEFT", parent, "TOPLEFT", rightX, ry)
-    kSub:SetText("Re-enabling a killed module requires /reload.")
-    ry = ry - 18
+local function buildWidgetsTab(page, colW)
+    local leftX = 0
+    local rightX = colW + 24
+    local y = 0
+
+    addSectionHeader(page, leftX, y, "Quest Items Bar")
+    y = y - 20
+
+    addToggle(page, leftX, y, colW, "Show quest items bar",
+        function() return ns.db.showItems ~= false end,
+        function(v) ns.db.showItems = v; ns.Items.Refresh() end)
+    y = y - 28
+
+    addSlider(page, leftX, y, colW, "Quest Item Size", ns.ITEM_MIN_SIZE, ns.ITEM_MAX_SIZE, 2,
+        function(v) return tostring(v) .. " px" end,
+        function() return ns.db.itemSize end,
+        function(v) ns.Items.SetButtonSize(v) end)
+    y = y - 46
+
+    addSectionHeader(page, leftX, y, "Keybindings & Positioning")
+    y = y - 18
+
+    local bindNote = W.Text(page, 10, Theme.muted)
+    bindNote:SetWordWrap(true)
+    bindNote:SetWidth(colW * 2 + 24)
+    bindNote:SetPoint("TOPLEFT", page, "TOPLEFT", leftX, y)
+    bindNote:SetText("Bind 'Use Active Quest Item 1' and 'Skip Current Step' under Options -> Keybindings -> AddOns -> BestedXP.")
+    y = y - 34
+
+    local resetBtn = W.Button(page, "Reset Positions", 124, 22, function()
+        ns.Card.ResetPosition()
+        ns.Items.ResetPosition()
+        ns.Arrow.ResetPosition()
+        ns.Print("Card, Quest Items, and Arrow positions reset.")
+    end)
+    resetBtn:SetPoint("TOPLEFT", page, "TOPLEFT", leftX, y)
+    y = y - 28
+
+    local ry = 0
+    addSectionHeader(page, rightX, ry, "Waypoint Arrow")
+    ry = ry - 20
+
+    addToggle(page, rightX, ry, colW, "Show waypoint arrow",
+        function() return ns.db.showArrow ~= false end,
+        function(v) ns.db.showArrow = v; ns.Arrow.Refresh() end)
+    ry = ry - 28
+
+    addSlider(page, rightX, ry, colW, "Arrow Scale", ns.ARROW_MIN_SCALE, ns.ARROW_MAX_SCALE, 0.1,
+        function(v) return string.format("%.1fx", v) end,
+        function() return ns.db.arrowScale end,
+        function(v) ns.Arrow.SetScale(v) end)
+    ry = ry - 46
+
+    return math.max(-y, -ry)
+end
+
+local function buildPartyTab(page, colW)
+    local fullW = colW * 2 + 24
+    local y = 0
+
+    addSectionHeader(page, 0, y, "V2 Party Share")
+    y = y - 18
+
+    local statusText = W.Text(page, 10, Theme.muted)
+    statusText:SetWordWrap(true)
+    statusText:SetWidth(fullW)
+    statusText:SetPoint("TOPLEFT", page, "TOPLEFT", 0, y)
+    addSync(function()
+        local killed = ns.db and ns.db.killModules and ns.db.killModules.communications ~= false
+        if killed then
+            statusText:SetText("Comms paused: uncheck 'Kill Communications' under Performance and /reload for live party sync.")
+            statusText:SetTextColor(unpack(Theme.sticky))
+        else
+            statusText:SetText("Live party sync active (Communications enabled).")
+            statusText:SetTextColor(unpack(Theme.done))
+        end
+    end)
+    y = y - 28
+
+    addToggle(page, 0, y, fullW, "Show party member progress",
+        function() return ns.db.showPartySteps ~= false end,
+        function(v)
+            ns.db.showPartySteps = v
+            if v and not Killer.IsDebugPartyActive() and ns.db.killModules and ns.db.killModules.communications ~= false then
+                ns.Print("Tip: uncheck 'Kill Communications' under Performance and /reload to enable party step sync.")
+            end
+            ns.Card.Refresh()
+        end)
+    y = y - 30
+
+    addSegmentedRow(page, 0, y, "Party Style", {
+        { label = "Minimalist", value = "minimal", width = 92 },
+        { label = "Tabbed", value = "tabs", width = 84 },
+    }, function()
+        return ns.NormalizePartyMode(ns.db and ns.db.partyMode)
+    end, function(val)
+        if not ns.db then return end
+        ns.db.partyMode = val
+        ns.Card.Refresh()
+    end)
+    y = y - 30
+
+    addSegmentedRow(page, 0, y, "Portrait Side", {
+        { label = "Left Border", value = "left", width = 92 },
+        { label = "Right Border", value = "right", width = 92 },
+    }, function()
+        return ns.NormalizePartyPortraitSide(ns.db and ns.db.partyPortraitSide)
+    end, function(val)
+        ns.Card.SetPartyPortraitSide(val)
+    end)
+    y = y - 34
+
+    local hint = W.Text(page, 10, Theme.muted)
+    hint:SetWordWrap(true)
+    hint:SetWidth(fullW)
+    hint:SetPoint("TOPLEFT", page, "TOPLEFT", 0, y)
+    hint:SetText("Minimalist pins teammate portraits along the left or right border of the Step Card (hover for progress, click to expand inline). Tabbed adds player tabs inside the Step Card.")
+    y = y - 40
+
+    local testPartyBtn = W.Button(page, "Test Party", 124, 22, function()
+        local active = Killer.ToggleDebugParty()
+        SettingsUI.Refresh()
+        ns.Print(active and "Debug party preview enabled (3 mock teammates)." or "Debug party preview disabled.")
+    end)
+    testPartyBtn:SetPoint("TOPLEFT", page, "TOPLEFT", 0, y)
+    addSync(function()
+        local active = Killer.IsDebugPartyActive()
+        testPartyBtn.label:SetText(active and "Stop Test Party" or "Test Party")
+        testPartyBtn:SetSelected(active, Theme.text)
+    end)
+    y = y - 28
+
+    return -y
+end
+
+local function buildPerformanceTab(page, colW)
+    local fullW = colW * 2 + 24
+    local y = 0
+
+    addSectionHeader(page, 0, y, "RXP Runtime Module Killer")
+    y = y - 16
+
+    local sub = W.Text(page, 10, Theme.muted)
+    sub:SetPoint("TOPLEFT", page, "TOPLEFT", 0, y)
+    sub:SetText("Disables heavy RestedXP sidecar modules. Re-enabling a killed module requires /reload.")
+    y = y - 20
 
     for i = 1, #KILL_OPTIONS do
         local opt = KILL_OPTIONS[i]
-        addToggle(parent, rightX, ry, colW, opt.label,
+        addToggle(page, 0, y, fullW, opt.label,
             function() return (ns.db.killModules and ns.db.killModules[opt.key]) ~= false end,
             function(v)
                 ns.db.killModules[opt.key] = v
                 if v then
                     Killer.ApplyModuleKills()
+                elseif opt.key == "communications" then
+                    ns.Print("Communications enabled — /reload to activate party step sync.")
                 end
             end)
-        ry = ry - 22
+        y = y - 23
     end
 
-    ry = ry - 12
-    local bindNote = W.Text(parent, 10, Theme.muted)
-    bindNote:SetWordWrap(true)
-    bindNote:SetWidth(colW)
-    bindNote:SetPoint("TOPLEFT", parent, "TOPLEFT", rightX, ry)
-    bindNote:SetText("Keybinds: Bind 'Use Quest Item 1' and 'Skip Current Step' under Options -> Keybindings -> AddOns -> BestedXP.")
-    ry = ry - 34
-
-    local resetBtn = W.Button(parent, "Reset Positions", 112, 22, function()
-        ns.Card.ResetPosition()
-        ns.Items.ResetPosition()
-        ns.Arrow.ResetPosition()
-        ns.Print("Positions reset.")
-    end)
-    resetBtn:SetPoint("TOPLEFT", parent, "TOPLEFT", rightX, ry)
-
-    local benchBtn = W.Button(parent, "Run Benchmark", 112, 22, function()
+    y = y - 10
+    local benchBtn = W.Button(page, "Run Benchmark", 124, 22, function()
         ns.PrintBench()
     end)
-    benchBtn:SetPoint("LEFT", resetBtn, "RIGHT", 8, 0)
+    benchBtn:SetPoint("TOPLEFT", page, "TOPLEFT", 0, y)
+    y = y - 28
 
-    local guideBtn = W.Button(parent, "Select Guide", 112, 22, function()
-        ns.Card.ToggleGuidePicker()
+    return -y
+end
+
+local TAB_BUILDERS = {
+    general = buildGeneralTab,
+    widgets = buildWidgetsTab,
+    party = buildPartyTab,
+    performance = buildPerformanceTab,
+}
+
+-- Shared tabbed container builder (used by both /bxp settings & Blizzard Options)
+local function populateTabbedBody(parent, topY, colW)
+    local fullW = colW * 2 + 24
+    local tabBar = CreateFrame("Frame", nil, parent)
+    tabBar:SetHeight(TAB_BAR_H)
+    tabBar:SetPoint("TOPLEFT", parent, "TOPLEFT", PAD, topY)
+    tabBar:SetWidth(fullW)
+
+    local tabLine = W.Line(parent, Theme.hairline)
+    tabLine:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, 0)
+    tabLine:SetPoint("TOPRIGHT", tabBar, "BOTTOMRIGHT", 0, 0)
+
+    local pages = {}
+    local tabButtons = {}
+    local activeTabId = "general"
+    local maxPageH = 220
+
+    local function selectTab(id)
+        activeTabId = id
+        for i = 1, #TABS do
+            local tid = TABS[i].id
+            local isActive = (tid == activeTabId)
+            local p = pages[tid]
+            if p then
+                p:SetShown(isActive)
+            end
+            local tb = tabButtons[tid]
+            if tb then
+                if isActive then
+                    tb.label:SetTextColor(unpack(Theme.accent))
+                    tb.bg:SetColorTexture(1, 1, 1, 0.05)
+                    tb.underline:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.95)
+                    tb.underline:Show()
+                else
+                    tb.label:SetTextColor(unpack(Theme.muted))
+                    tb.bg:SetColorTexture(1, 1, 1, 0)
+                    tb.underline:Hide()
+                end
+            end
+        end
+    end
+
+    local tx = 0
+    for i = 1, #TABS do
+        local spec = TABS[i]
+        local tb = CreateFrame("Button", nil, tabBar)
+        local btnW = math.max(84, math.floor(fullW / #TABS) - 4)
+        tb:SetSize(btnW, TAB_BAR_H)
+        tb:SetPoint("TOPLEFT", tabBar, "TOPLEFT", tx, 0)
+        tx = tx + btnW + 4
+
+        tb.bg = tb:CreateTexture(nil, "BACKGROUND")
+        tb.bg:SetAllPoints()
+        tb.bg:SetColorTexture(1, 1, 1, 0)
+
+        tb.hover = tb:CreateTexture(nil, "BACKGROUND", nil, 1)
+        tb.hover:SetAllPoints()
+        tb.hover:SetColorTexture(unpack(Theme.hoverWash))
+        tb.hover:Hide()
+
+        tb.underline = tb:CreateTexture(nil, "OVERLAY")
+        tb.underline:SetHeight(2)
+        tb.underline:SetPoint("BOTTOMLEFT", 2, 0)
+        tb.underline:SetPoint("BOTTOMRIGHT", -2, 0)
+        tb.underline:Hide()
+
+        tb.label = W.Text(tb, 11, Theme.muted, "CENTER")
+        tb.label:SetPoint("CENTER", 0, 0)
+        tb.label:SetText(spec.label)
+
+        tb:SetScript("OnEnter", function(self) self.hover:Show() end)
+        tb:SetScript("OnLeave", function(self) self.hover:Hide() end)
+        tb:SetScript("OnClick", function() selectTab(spec.id) end)
+        tabButtons[spec.id] = tb
+
+        local page = CreateFrame("Frame", nil, parent)
+        page:SetPoint("TOPLEFT", tabLine, "BOTTOMLEFT", 0, -14)
+        page:SetWidth(fullW)
+        local h = TAB_BUILDERS[spec.id](page, colW)
+        page:SetHeight(math.max(180, h))
+        page:Hide()
+        pages[spec.id] = page
+        if h > maxPageH then
+            maxPageH = h
+        end
+    end
+
+    addSync(function()
+        selectTab(activeTabId)
     end)
-    guideBtn:SetPoint("TOPLEFT", resetBtn, "BOTTOMLEFT", 0, -8)
+    selectTab(activeTabId)
 
-    local minY = math.min(y, ry - 36)
-    return -minY + 20
+    return (-topY) + TAB_BAR_H + 14 + maxPageH + 18
 end
 
 local function buildWindow()
     if win then
         return win
     end
-    local colW = 280
-    local totalW = PAD * 2 + colW * 2 + 28
-    win = W.Window("BestedXPSettings", totalW, 470, ns.TITLE .. " Settings")
+    local colW = 248
+    local totalW = PAD * 2 + colW * 2 + 24
+    win = W.Window("BestedXPSettings", totalW, 380, ns.TITLE .. " Settings")
     win:SetPoint("CENTER")
     win:Hide()
     if type(_G.UISpecialFrames) == "table" then
@@ -240,8 +496,8 @@ local function buildWindow()
     sub:SetPoint("RIGHT", win, "RIGHT", -PAD, 0)
     sub:SetText("Position & size are also adjustable in EllesmereUI Unlock Mode.")
 
-    local neededH = populateBody(win, -56, colW, true)
-    win:SetHeight(math.max(440, neededH))
+    local neededH = populateTabbedBody(win, -56, colW)
+    win:SetHeight(math.max(360, neededH))
     return win
 end
 
@@ -284,7 +540,7 @@ function SettingsUI.RegisterNative()
     desc:SetPoint("RIGHT", panel, "RIGHT", -PAD, 0)
     desc:SetText("Ultra-lightweight EllesmereUI frontend & runtime module killer for RestedXP Guides. Position & size are also adjustable in EllesmereUI Unlock Mode.")
 
-    populateBody(panel, -76, 270, true)
+    populateTabbedBody(panel, -74, 248)
 
     panel:HookScript("OnShow", function()
         SettingsUI.Refresh()

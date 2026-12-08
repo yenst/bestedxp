@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.0
+
+- Added **RestedXP V2 Party Share** support directly inside the BestedXP Step Card (uncheck **Kill Communications** under **Performance** and `/reload` to activate live party sync):
+  - Keeps RXP's native AceGUI party window suppressed while intercepting incoming V2 `STEP` comms and broadcasting your own deduplicated active steps so duo partners on vanilla RestedXP also see your live progress.
+  - **Minimalist mode (default):** Pins teammate portraits (`18×18` with class-colored border, live portrait in range with class-icon fallback) along the card's outer **Left** or **Right** border aligned with their current step, upcoming row, or compact off-card pill (behind / far ahead / different guide). Hover any portrait for live step progress, or click to pin/expand an inline detail block underneath.
+  - **Tabbed mode:** Adds a sticky `You` + teammate tab bar inside the Step Card so you can switch between your own steps and any party member's active & sticky steps in one window.
+  - Added **Test Party** button (and `/bxp testparty` / `/bxp party [minimal|tabs]` commands) to preview both party styles directly on top of your active guide while solo.
+- Added **Font Size** slider (`9 px` – `18 px`) in Settings, scaling Step Card titles, banners, objectives, upcoming rows, and party views live.
+- Reorganized `/bxp settings` and **Options → AddOns → BestedXP** into 4 clean tabs (**General**, **Widgets**, **Party**, **Performance**) with live Comms status and Portrait Side (`Left Border` / `Right Border`) controls.
+- Refactored `Card.lua` layout helpers, shared portrait/button primitives in `Widgets.lua`, and unified multiline RXP text formatting with zero steady-state `OnUpdate`.
+
 ## v0.1.4
 
 - Added **"Expand steps upwards from header"** setting (`Display & Feel` in `/bxp settings` and Blizzard Options):

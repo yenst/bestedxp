@@ -341,6 +341,16 @@ trackerMod.window = { frame = makeFrame("Frame", "RXPTrackerWin") }
 
 local commsMod = makeMockModule()
 commsMod.PrettyPrint = function() end
+commsMod.players = {}
+commsMod.HandleAnnounce = function() end
+local broadcastedPayloads = {}
+commsMod.grouping = {
+    CanBroadcastCurrentStep = function() return _G.GetNumGroupMembers and _G.GetNumGroupMembers() > 1 end,
+    BroadcastCurrentStep = function(_, payload)
+        broadcastedPayloads[#broadcastedPayloads + 1] = payload
+        return true
+    end,
+}
 local talentsMod = makeMockModule()
 local tipsMod = makeMockModule()
 local vendorMod = makeMockModule()
@@ -392,6 +402,7 @@ rxpArrow.element = { wx = 100, wy = 200, title = "Go to |cRXP_FRIENDLY_Willem|r"
 _G.RXPItemFrame = makeFrame("Frame", "RXPItemFrame")
 _G.RXPTargetFrame = makeFrame("Frame", "RXPTargetFrame")
 _G.RXPV2GuideWindow = { frame = makeFrame("Frame", "RXPV2GuideWindowFrame") }
+_G.RXPActivePartyStepsFrame = { frame = makeFrame("Frame", "RXPActivePartyStepsFrameInner") }
 _G.EUI_CustomQuestTracker = makeFrame("Frame", "EUI_CustomQuestTracker")
 _G.ObjectiveTrackerFrame = makeFrame("Frame", "ObjectiveTrackerFrame")
 _G.ObjectiveTrackerFrame:Hide() -- EUI custom tracker already hid Blizzard's tracker
@@ -440,6 +451,13 @@ mockRXP = {
         ClearActiveStepEventWatchers = function() v2WatchersCleared = true end,
         events = makeMockModule(),
         UpdateGuideWindow = function() error("v2 should be suppressed") end,
+        GetActiveStepText = function(_, step) return step.title or "Step text" end,
+        EncodePlayerActiveSteps = function(_, steps)
+            return "ENC:" .. tostring(steps[1] and steps[1].index or 0)
+        end,
+        DecodePlayerActiveSteps = function(_, payload)
+            return mockRXP._decodedPayloads and mockRXP._decodedPayloads[payload] or nil
+        end,
     },
     targeting = targetingMod,
     inventoryManager = invMod,
@@ -534,6 +552,7 @@ check(ns.Killer.uiSuppressed == true, "RXP UI marked suppressed")
 check(mockRXP.v2:IsEnabled() == false and mockRXP.v2:IsGuideWindowEnabled() == false, "RXP V2 UI force-disabled (IsEnabled & IsGuideWindowEnabled)")
 check(v2WatchersCleared == true, "RXP V2 active step event watchers cleared on attach")
 check(_G.RXPV2GuideWindow.frame:IsShown() == false, "RXP V2 window hidden")
+check(_G.RXPActivePartyStepsFrame.frame:IsShown() == false, "RXP V2 native party steps frame hidden")
 check(legacyFrame:IsShown() == true, "legacy RXPFrame stays logically shown so RXP.isHidden stays false")
 check(legacyFrame.CurrentStepFrame:IsShown() == true, "legacy CurrentStepFrame stays logically shown so child element OnUpdates fire")
 check(mockRXP.isHidden == false, "Killer clears rxp.isHidden so RXP auto-skip/completion runs")
@@ -657,6 +676,12 @@ ns.Card.SetBackgroundAlpha(0.5)
 check(BestedXPDB.bgAlpha == 0.5, "SetBackgroundAlpha updates BestedXPDB.bgAlpha")
 ns.Card.SetBackgroundAlpha(0.96)
 
+ns.Card.SetFontSize(14)
+check(BestedXPDB.fontSize == 14, "SetFontSize updates BestedXPDB.fontSize")
+ns.Card.SetFontSize(99)
+check(BestedXPDB.fontSize == ns.FONT_MAX_SIZE, "SetFontSize clamps to FONT_MAX_SIZE")
+ns.Card.SetFontSize(ns.FONT_DEFAULT_SIZE)
+
 -- Live skin change propagation
 currentAccent = { 0.9, 0.2, 0.4 }
 looksChangedCb()
@@ -777,5 +802,161 @@ _G.SlashCmdList["BESTEDXP"]("min")
 check(BestedXPDB.minimized == false, "/bxp min expanded card")
 _G.SlashCmdList["BESTEDXP"]("settings")
 _G.SlashCmdList["BESTEDXP"]("reset")
+
+-- 8. Verify V2 Party Share (portrait-on-step, off-card pills, click-to-expand, broadcast)
+local partyRoster = {}
+local inRaid = false
+local portraitCalls = 0
+_G.IsInRaid = function() return inRaid end
+_G.GetNumGroupMembers = function() return 1 + #partyRoster end
+_G.UnitName = function(unit)
+    if unit == "player" then return "SelfPlayer" end
+    local idx = tonumber(unit:match("^party(%d+)$"))
+    return idx and partyRoster[idx] and partyRoster[idx].name or nil
+end
+_G.UnitClassBase = function(unit)
+    local idx = tonumber(unit:match("^party(%d+)$"))
+    return idx and partyRoster[idx] and partyRoster[idx].class or nil
+end
+_G.UnitExists = function(unit) return _G.UnitName(unit) ~= nil end
+_G.UnitIsVisible = function(unit) return _G.UnitName(unit) ~= nil end
+_G.SetPortraitTexture = function() portraitCalls = portraitCalls + 1 end
+_G.RAID_CLASS_COLORS = {
+    WARRIOR = { r = 0.78, g = 0.61, b = 0.43 },
+    MAGE = { r = 0.25, g = 0.78, b = 0.92 },
+}
+_G.CLASS_ICON_TCOORDS = {
+    WARRIOR = { 0, 0.25, 0, 0.25 },
+    MAGE = { 0.25, 0.5, 0, 0.25 },
+}
+
+mockRXP._decodedPayloads = {
+    ["P_STEP1"] = { { index = 1, title = "Start Northshire", text = "Loot |cRXP_LOOT_Wolf Meat|r (3/6)" } },
+    ["P_STEP3"] = { { index = 3, title = "Turn in Kobolds", text = "Turn in Kobold Camp Cleanup" } },
+    ["P_OTHER"] = { { index = 5, title = "Goldshire Inn", text = "Set Hearthstone in Goldshire" } },
+}
+
+-- While Kill Communications is true (default), incoming STEP payloads are ignored
+partyRoster = { { name = "Tharok", class = "WARRIOR" } }
+mockRXP.v2.events:Trigger("UpdateActiveSteps", "P_STEP1", "Tharok-Realm")
+flushTimers()
+local _, pCntKilled = ns.Killer.GetPartyMembers()
+check(pCntKilled == 0, "Party payloads ignored when killModules.communications is true")
+
+-- Disable Kill Communications and re-attach: party sync + broadcasting activate
+BestedXPDB.killModules.communications = false
+ns.Killer.Attach()
+flushTimers()
+check(#broadcastedPayloads == 1 and broadcastedPayloads[1] == "ENC:1", "Own active step broadcast when comms enabled and in party")
+-- Duplicate step refresh does not spam identical broadcast
+ns.Killer.RequestRefresh(true, false, false, false)
+flushTimers()
+check(#broadcastedPayloads == 1, "Identical step payload deduplicated (no duplicate party broadcast)")
+
+-- Teammate on same active step (Step 1) -> 1 portrait badge pinned onto Step 1 banner
+mockRXP.v2.events:Trigger("UpdateActiveSteps", "P_STEP1", "Tharok-Realm")
+flushTimers()
+local pList, pCnt = ns.Killer.GetPartyMembers()
+check(pCnt == 1 and pList[1].shortName == "Tharok" and pList[1].primaryStep == 1 and pList[1].unit == "party1",
+    "Incoming V2 STEP payload tracked with resolved party unit")
+local bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
+check(bCnt == 1 and pillCnt == 0 and detCnt == 0 and portraitCalls >= 1,
+    "Same-step teammate renders 1 portrait badge on active step banner")
+
+-- Click/toggle expand -> inline detail box appears below step, then collapses
+check(ns.Card.TogglePartyExpanded("Tharok") == true, "TogglePartyExpanded pins teammate inline")
+bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
+check(bCnt == 1 and detCnt == 1, "Pinned teammate renders inline detail box")
+check(ns.Card.TogglePartyExpanded("Tharok") == false, "Second toggle collapses teammate inline detail")
+bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
+check(detCnt == 0, "Collapsed teammate hides inline detail box")
+
+-- Teammate advances to upcoming step (Step 3) -> portrait badge moves onto upcoming row 3
+mockRXP.v2.events:Trigger("UpdateActiveSteps", "P_STEP3", "Tharok-Realm")
+flushTimers()
+bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
+check(bCnt == 1 and pillCnt == 0, "Teammate on visible upcoming step renders portrait badge on upcoming row")
+
+-- Player advances to Step 5 while teammate is behind on Step 3 -> teammate moves to off-card pill + border portrait
+mockRXP.GetGuideProgress = function() return 5 end
+ns.Killer.SetStep(5)
+flushTimers()
+bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
+check(bCnt == 1 and pillCnt == 1, "Teammate behind current step renders compact off-card pill with aligned border portrait")
+check(#broadcastedPayloads == 2 and broadcastedPayloads[2] == "ENC:5", "Advancing step broadcasts updated step to party")
+
+-- Second teammate announces a different guide -> off-card pill + border portrait even when step.index matches player's Step 5
+partyRoster = { { name = "Tharok", class = "WARRIOR" }, { name = "Lyra", class = "MAGE" } }
+commsMod:HandleAnnounce({ player = { name = "Lyra", class = "MAGE" }, guide = { name = "1-6 Dun Morogh" } })
+mockRXP.v2.events:Trigger("UpdateActiveSteps", "P_OTHER", "Lyra")
+flushTimers()
+bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
+check(bCnt == 2 and pillCnt == 2, "Different-guide teammate placed in off-card pill with aligned border portrait")
+
+-- Verify portrait border side setting switches cleanly between Left and Right
+ns.Card.SetPartyPortraitSide("right")
+check(BestedXPDB.partyPortraitSide == "right" and ns.Card.GetPartyPortraitSide() == "right", "SetPartyPortraitSide switches to right border")
+ns.Card.SetPartyPortraitSide("left")
+check(BestedXPDB.partyPortraitSide == "left" and ns.Card.GetPartyPortraitSide() == "left", "SetPartyPortraitSide switches back to left border")
+
+-- Card frame must still have zero steady-state OnUpdate
+check(ns.Card.GetFrame():GetScript("OnUpdate") == nil, "Step Card maintains zero steady-state OnUpdate with active party sync")
+local tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
+check(tabCnt == 0 and stepCardCnt == 0, "In-window party tabs stay hidden in minimalist mode")
+
+-- Switch to Tabbed mode (/bxp party tabs) -> tabs render inside the SAME Step Card (You + 2 teammates)
+_G.SlashCmdList["BESTEDXP"]("party tabs")
+check(BestedXPDB.partyMode == "tabs", "/bxp party tabs sets partyMode to tabs")
+bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
+check(bCnt == 0 and pillCnt == 0 and detCnt == 0, "Minimalist party badges/pills hidden when partyMode == tabs")
+tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
+check(tabCnt == 3 and stepCardCnt == 0 and ns.Card.GetActivePartyTab() == nil,
+    "Tabbed mode renders You + 2 teammate tabs inside Step Card defaulting to You")
+check(ns.Card.SelectPartyTab("Tharok") == "Tharok" and ns.Card.GetActivePartyTab() == "Tharok",
+    "Selecting a teammate tab switches the Step Card body to that teammate")
+tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
+check(tabCnt == 3 and stepCardCnt == 1, "Viewing teammate tab renders their active step card inside the Step Card")
+check(ns.Card.SelectPartyTab("You") == nil and ns.Card.GetActivePartyTab() == nil,
+    "Selecting You tab returns the Step Card body to player's own steps")
+check(ns.Card.GetFrame():GetScript("OnUpdate") == nil, "Step Card maintains zero steady-state OnUpdate in tabbed mode")
+
+-- Leaving group prunes all party UI cleanly and hides in-window tab bar
+partyRoster = {}
+onEvent(eventFrame, "GROUP_LEFT")
+flushTimers()
+bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
+tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
+check(bCnt == 0 and pillCnt == 0 and detCnt == 0 and tabCnt == 0 and stepCardCnt == 0 and ns.Killer.HasPartyMembers() == false,
+    "GROUP_LEFT clears all party members and hides all party UI elements & tabs")
+
+-- 9. Verify Debug / Test Party preview works solo & pulls real steps from current guide
+BestedXPDB.killModules.communications = true
+_G.SlashCmdList["BESTEDXP"]("testparty")
+flushTimers()
+check(ns.Killer.IsDebugPartyActive() == true, "/bxp testparty enables debug party preview")
+local dbgMembers, dbgCount = ns.Killer.GetPartyMembers()
+check(dbgCount == 3 and dbgMembers[1].guideName == sampleGuide.name and dbgMembers[1].steps[2].text:find("Echo Ridge", 1, true) ~= nil,
+    "Debug party members pull real step text and guide name from the currently selected guide")
+tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
+check(tabCnt == 4, "Debug party preview populates You + 3 mock teammate tabs inside Step Card")
+ns.Card.SelectPartyTab("Tharok")
+tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
+check(tabCnt == 4 and stepCardCnt == 2, "Selecting mock teammate Tharok shows both sticky and active step cards")
+
+-- Switching to Minimalist while Test Party is active hides tab bar & shows portrait pins + off-card pills
+_G.SlashCmdList["BESTEDXP"]("party minimal")
+tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
+check(BestedXPDB.partyMode == "minimal" and tabCnt == 0 and ns.Card.GetActivePartyTab() == nil,
+    "/bxp party minimal hides tab bar and resets to player view")
+bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
+check(bCnt >= 1 and pillCnt >= 1, "Debug party preview populates portrait badges and off-card pill in Minimalist mode")
+
+-- Turning off Test Party clears preview completely
+_G.SlashCmdList["BESTEDXP"]("testparty")
+flushTimers()
+bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
+tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
+check(ns.Killer.IsDebugPartyActive() == false and bCnt == 0 and pillCnt == 0 and tabCnt == 0,
+    "Toggling /bxp testparty off clears all debug party UI")
 
 print(string.format("smoke tests OK (%d assertions)", passed))

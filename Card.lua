@@ -17,6 +17,9 @@ local STEP_BANNER_HEIGHT = 18
 local ELEMENT_MIN_HEIGHT = 18
 local ELEMENT_PAD_Y = 4
 local UPCOMING_ROW_HEIGHT = 20
+local PARTY_BADGE_SIZE = 18
+local PARTY_PILL_HEIGHT = 20
+local PARTY_TAB_BAR_HEIGHT = 24
 local BODY_PAD_X = 8
 local BODY_PAD_Y = 6
 local SCROLL_STEP = 28
@@ -24,6 +27,7 @@ local SCROLL_STEP = 28
 local frame
 local header, titleText, stepBadge, prevBtn, nextBtn, guideBtn, minBtn
 local headerLine, accentBar
+local partyTabBar, partyTabLine, partyGuideSubText
 local body, scrollClip, scrollContent, scrollBar, emptyText
 local guidePopup, guideSearch, guideListContent, guideListScroll
 local guideRows = {}
@@ -32,7 +36,14 @@ local cachedGuides = {}
 local stepBannerPool = {}
 local elementRowPool = {}
 local upcomingRowPool = {}
+local partyBadgePool = {}
+local partyPillPool = {}
+local partyDetailPool = {}
+local partyTabPool = {}
+local partyStepCardPool = {}
 local orderedSteps = {}
+local expandedParty = {}
+local activePartyTab = nil
 local upcomingDivider
 
 local scrollOffset = 0
@@ -182,6 +193,100 @@ local function bgAlpha()
     return ns.Clamp((ns.db and tonumber(ns.db.bgAlpha)) or 0.96, 0, 1)
 end
 
+local function bodyFontSize()
+    return ns.Clamp(math.floor((ns.db and tonumber(ns.db.fontSize) or ns.FONT_DEFAULT_SIZE) + 0.5), ns.FONT_MIN_SIZE, ns.FONT_MAX_SIZE)
+end
+
+local function bannerHeight()
+    return math.max(STEP_BANNER_HEIGHT, bodyFontSize() + 7)
+end
+
+local function upcomingRowHeight()
+    return math.max(UPCOMING_ROW_HEIGHT, bodyFontSize() + 9)
+end
+
+local function partyPillHeight()
+    return math.max(PARTY_PILL_HEIGHT, bodyFontSize() + 9)
+end
+
+local function applyFontSizes()
+    local fs = bodyFontSize()
+    local bH = bannerHeight()
+    local uH = upcomingRowHeight()
+    local pH = partyPillHeight()
+    if titleText then
+        W.SetFont(titleText, math.max(9, fs + 1))
+    end
+    if stepBadge then
+        W.SetFont(stepBadge, math.max(8, fs - 1))
+    end
+    if emptyText then
+        W.SetFont(emptyText, fs)
+    end
+    for i = 1, #stepBannerPool do
+        local b = stepBannerPool[i]
+        if b then
+            b:SetHeight(bH)
+            W.SetFont(b.label, math.max(9, fs - 1))
+            W.SetFont(b.tag, math.max(8, fs - 2))
+        end
+    end
+    for i = 1, #elementRowPool do
+        local r = elementRowPool[i]
+        if r and r.text then
+            W.SetFont(r.text, fs)
+        end
+    end
+    for i = 1, #upcomingRowPool do
+        local r = upcomingRowPool[i]
+        if r then
+            r:SetHeight(uH)
+            W.SetFont(r.num, math.max(8, fs - 1))
+            W.SetFont(r.text, fs)
+        end
+    end
+    for i = 1, #partyPillPool do
+        local p = partyPillPool[i]
+        if p then
+            p:SetHeight(pH)
+            W.SetFont(p.name, math.max(9, fs - 1))
+            W.SetFont(p.status, math.max(8, fs - 2))
+        end
+    end
+    for i = 1, #partyDetailPool do
+        local d = partyDetailPool[i]
+        if d then
+            local titleH = math.max(18, fs + 7)
+            W.SetFont(d.title, math.max(9, fs - 1))
+            W.SetFont(d.text, math.max(9, fs - 1))
+            d.text:ClearAllPoints()
+            d.text:SetPoint("TOPLEFT", 7, -titleH)
+            d.text:SetPoint("TOPRIGHT", -6, -titleH)
+        end
+    end
+    if partyGuideSubText then
+        W.SetFont(partyGuideSubText, math.max(8, fs - 2))
+    end
+    for i = 1, #partyTabPool do
+        local t = partyTabPool[i]
+        if t and t.label then
+            W.SetFont(t.label, math.max(9, fs - 1))
+        end
+    end
+    for i = 1, #partyStepCardPool do
+        local sc = partyStepCardPool[i]
+        if sc then
+            sc.hdrBg:SetHeight(bH)
+            W.SetFont(sc.title, math.max(9, fs - 1))
+            W.SetFont(sc.tag, math.max(8, fs - 2))
+            W.SetFont(sc.text, fs)
+            sc.text:ClearAllPoints()
+            sc.text:SetPoint("TOPLEFT", 7, -(bH + 4))
+            sc.text:SetPoint("TOPRIGHT", -6, -(bH + 4))
+        end
+    end
+end
+
 local HEADER_SOLID_BG = { 0.035, 0.035, 0.035, 0.97 }
 
 local function applyBackgroundAlpha()
@@ -213,9 +318,39 @@ local function applyBackgroundAlpha()
             b.bg:SetColorTexture(1, 1, 1, 0.035 * a)
         end
     end
+    for i = 1, #partyPillPool do
+        local p = partyPillPool[i]
+        if p and p.bg then
+            p.bg:SetColorTexture(1, 1, 1, 0.03 * a)
+        end
+    end
+    for i = 1, #partyDetailPool do
+        local d = partyDetailPool[i]
+        if d and d.bg then
+            d.bg:SetColorTexture(Theme.inset[1], Theme.inset[2], Theme.inset[3], 0.85 * a)
+        end
+    end
+    if partyTabBar and partyTabBar.bg then
+        partyTabBar.bg:SetColorTexture(HEADER_SOLID_BG[1], HEADER_SOLID_BG[2], HEADER_SOLID_BG[3], 0.92)
+    end
+    if partyTabLine then
+        partyTabLine:SetColorTexture(Theme.hairline[1], Theme.hairline[2], Theme.hairline[3], Theme.hairline[4] or 0.08)
+    end
+    for i = 1, #partyStepCardPool do
+        local sc = partyStepCardPool[i]
+        if sc then
+            if sc.bg then
+                sc.bg:SetColorTexture(Theme.inset[1], Theme.inset[2], Theme.inset[3], 0.72 * a)
+            end
+            if sc.hdrBg then
+                sc.hdrBg:SetColorTexture(1, 1, 1, 0.035 * a)
+            end
+        end
+    end
 end
 
 local lastExpandUpwards = nil
+local lastTabBarShown = nil
 
 local function isExpandUpwards()
     return ns.db and ns.db.expandUpwards == true
@@ -228,32 +363,63 @@ local function normalizeAnchor(point, relPoint, x, y, height)
     return ns.NormalizeTopAnchor(point, relPoint, x, y, height)
 end
 
-local function applyChromeLayout()
+local function applyChromeLayout(showTabBar)
     if not (frame and header and headerLine and body) then
         return
     end
     local up = isExpandUpwards()
-    if lastExpandUpwards == up then
+    local tabs = showTabBar == true
+    if lastExpandUpwards == up and lastTabBarShown == tabs then
         return
     end
     lastExpandUpwards = up
+    lastTabBarShown = tabs
     header:ClearAllPoints()
     headerLine:ClearAllPoints()
+    if partyTabBar then partyTabBar:ClearAllPoints() end
+    if partyTabLine then partyTabLine:ClearAllPoints() end
     body:ClearAllPoints()
+
     if up then
         header:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
         header:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
         headerLine:SetPoint("BOTTOMLEFT", header, "TOPLEFT", 0, 0)
         headerLine:SetPoint("BOTTOMRIGHT", header, "TOPRIGHT", 0, 0)
-        body:SetPoint("TOPLEFT", frame, "TOPLEFT", BODY_PAD_X, -BODY_PAD_Y)
-        body:SetPoint("BOTTOMRIGHT", header, "TOPRIGHT", -BODY_PAD_X, BODY_PAD_Y)
+        if tabs and partyTabBar and partyTabLine then
+            partyTabBar:SetPoint("BOTTOMLEFT", headerLine, "TOPLEFT", 0, 0)
+            partyTabBar:SetPoint("BOTTOMRIGHT", headerLine, "TOPRIGHT", 0, 0)
+            partyTabLine:SetPoint("BOTTOMLEFT", partyTabBar, "TOPLEFT", 0, 0)
+            partyTabLine:SetPoint("BOTTOMRIGHT", partyTabBar, "TOPRIGHT", 0, 0)
+            partyTabBar:Show()
+            partyTabLine:Show()
+            body:SetPoint("TOPLEFT", frame, "TOPLEFT", BODY_PAD_X, -BODY_PAD_Y)
+            body:SetPoint("BOTTOMRIGHT", partyTabLine, "TOPRIGHT", -BODY_PAD_X, BODY_PAD_Y)
+        else
+            if partyTabBar then partyTabBar:Hide() end
+            if partyTabLine then partyTabLine:Hide() end
+            body:SetPoint("TOPLEFT", frame, "TOPLEFT", BODY_PAD_X, -BODY_PAD_Y)
+            body:SetPoint("BOTTOMRIGHT", header, "TOPRIGHT", -BODY_PAD_X, BODY_PAD_Y)
+        end
     else
         header:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
         header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
         headerLine:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, 0)
         headerLine:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, 0)
-        body:SetPoint("TOPLEFT", header, "BOTTOMLEFT", BODY_PAD_X, -BODY_PAD_Y)
-        body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -BODY_PAD_X, BODY_PAD_Y)
+        if tabs and partyTabBar and partyTabLine then
+            partyTabBar:SetPoint("TOPLEFT", headerLine, "BOTTOMLEFT", 0, 0)
+            partyTabBar:SetPoint("TOPRIGHT", headerLine, "BOTTOMRIGHT", 0, 0)
+            partyTabLine:SetPoint("TOPLEFT", partyTabBar, "BOTTOMLEFT", 0, 0)
+            partyTabLine:SetPoint("TOPRIGHT", partyTabBar, "BOTTOMRIGHT", 0, 0)
+            partyTabBar:Show()
+            partyTabLine:Show()
+            body:SetPoint("TOPLEFT", partyTabLine, "BOTTOMLEFT", BODY_PAD_X, -BODY_PAD_Y)
+            body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -BODY_PAD_X, BODY_PAD_Y)
+        else
+            if partyTabBar then partyTabBar:Hide() end
+            if partyTabLine then partyTabLine:Hide() end
+            body:SetPoint("TOPLEFT", header, "BOTTOMLEFT", BODY_PAD_X, -BODY_PAD_Y)
+            body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -BODY_PAD_X, BODY_PAD_Y)
+        end
     end
 end
 
@@ -388,7 +554,8 @@ local function acquireBanner(idx)
         return b
     end
     b = CreateFrame("Frame", nil, scrollContent)
-    b:SetHeight(STEP_BANNER_HEIGHT)
+    local fs = bodyFontSize()
+    b:SetHeight(bannerHeight())
     b.bg = b:CreateTexture(nil, "BACKGROUND")
     b.bg:SetAllPoints()
     b.bg:SetColorTexture(1, 1, 1, 0.035 * bgAlpha())
@@ -398,11 +565,11 @@ local function acquireBanner(idx)
     b.pill:SetPoint("BOTTOMLEFT", 0, 0)
     b.pill:SetWidth(2)
 
-    b.label = W.Text(b, 10, Theme.muted)
+    b.label = W.Text(b, math.max(9, fs - 1), Theme.muted)
     b.label:SetPoint("LEFT", 6, 0)
     b.label:SetPoint("RIGHT", -40, 0)
 
-    b.tag = W.Text(b, 9, Theme.sticky, "RIGHT")
+    b.tag = W.Text(b, math.max(8, fs - 2), Theme.sticky, "RIGHT")
     b.tag:SetPoint("RIGHT", -6, 0)
 
     b.dismiss = W.IconButton(b, W.EUI_ICONS.close, "x", 14, 9, function(self)
@@ -485,7 +652,7 @@ local function acquireElementRow(idx)
     row.check:SetPoint("TOPLEFT", 4, -3)
     row.check:EnableMouse(false)
 
-    row.text = W.Text(row, 11, Theme.text)
+    row.text = W.Text(row, bodyFontSize(), Theme.text)
     row.text:SetWordWrap(true)
     row.text:SetJustifyV("TOP")
     row.text:SetPoint("TOPLEFT", 22, -2)
@@ -522,18 +689,19 @@ local function acquireUpcomingRow(idx)
         return row
     end
     row = CreateFrame("Button", nil, scrollContent)
-    row:SetHeight(UPCOMING_ROW_HEIGHT)
+    local fs = bodyFontSize()
+    row:SetHeight(upcomingRowHeight())
 
     row.hover = row:CreateTexture(nil, "BACKGROUND")
     row.hover:SetAllPoints()
     row.hover:SetColorTexture(unpack(Theme.rowHover))
     row.hover:Hide()
 
-    row.num = W.Text(row, 10, Theme.dim, "RIGHT")
+    row.num = W.Text(row, math.max(8, fs - 1), Theme.dim, "RIGHT")
     row.num:SetWidth(24)
     row.num:SetPoint("LEFT", 2, 0)
 
-    row.text = W.Text(row, 11, Theme.muted)
+    row.text = W.Text(row, fs, Theme.muted)
     row.text:SetPoint("LEFT", row.num, "RIGHT", 6, 0)
     row.text:SetPoint("RIGHT", -4, 0)
 
@@ -545,7 +713,350 @@ local function acquireUpcomingRow(idx)
     return row
 end
 
+-- Party member portrait badges, off-card pills, and inline detail boxes -----
+
+local renderLayout -- forward declaration for click handlers
+
+local function showPartyTooltip(owner, member, replaceNpc)
+    if not (member and GameTooltip and not (GameTooltip.IsForbidden and GameTooltip:IsForbidden())) then
+        return
+    end
+    local r, g, b = W.ClassColor(member.class)
+    local side = ns.NormalizePartyPortraitSide(ns.db and ns.db.partyPortraitSide)
+    GameTooltip:SetOwner(owner, side == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+    GameTooltip:ClearLines()
+    local title = member.shortName or member.name or "Party"
+    if member.primaryStep then
+        title = title .. "  ·  Step " .. tostring(member.primaryStep)
+    end
+    GameTooltip:AddLine(title, r, g, b)
+    if type(member.guideName) == "string" and member.guideName ~= "" then
+        GameTooltip:AddLine(member.guideName, 0.65, 0.65, 0.72)
+    end
+    local body = ns.FormatPartyStepText(member.steps, replaceNpc)
+    if body ~= "" then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(body, 0.95, 0.95, 0.95, true)
+    end
+    local pinned = member.shortName and expandedParty[member.shortName] == true
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(pinned and "Click to collapse inline" or "Click to pin inline", 0.55, 0.55, 0.6)
+    GameTooltip:Show()
+end
+
+local function hidePartyTooltip(owner)
+    if GameTooltip and not (GameTooltip.IsForbidden and GameTooltip:IsForbidden()) then
+        if GameTooltip:GetOwner() == owner then
+            GameTooltip:Hide()
+        end
+    end
+end
+
+local function togglePartyMember(member)
+    if not (member and member.shortName) then
+        return
+    end
+    if expandedParty[member.shortName] then
+        expandedParty[member.shortName] = nil
+    else
+        expandedParty[member.shortName] = true
+    end
+    if renderLayout then
+        renderLayout()
+    end
+end
+
+local function acquirePartyBadge(idx)
+    local b = partyBadgePool[idx]
+    if b then
+        b:Show()
+        return b
+    end
+    -- Parent to `body` (unclipped, auto-hides when minimized) so badges can
+    -- straddle the outer left/right border of `frame` cleanly.
+    b = CreateFrame("Button", nil, body)
+    b:SetSize(PARTY_BADGE_SIZE, PARTY_BADGE_SIZE)
+    b:RegisterForClicks("LeftButtonUp")
+
+    b.bg = b:CreateTexture(nil, "BACKGROUND")
+    b.bg:SetAllPoints()
+    b.bg:SetColorTexture(0.06, 0.06, 0.08, 0.95)
+
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetPoint("TOPLEFT", 1, -1)
+    b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+
+    b.initial = W.Text(b, 9, Theme.text, "CENTER")
+    b.initial:SetPoint("CENTER", 0, 0)
+    b.initial:Hide()
+
+    b.hover = b:CreateTexture(nil, "OVERLAY")
+    b.hover:SetAllPoints()
+    b.hover:SetColorTexture(1, 1, 1, 0.18)
+    b.hover:Hide()
+
+    b.border = W.Border(b, Theme.accent, "OVERLAY", 2)
+
+    b:SetScript("OnEnter", function(self)
+        self.hover:Show()
+        showPartyTooltip(self, self.member, self.replaceNpc)
+    end)
+    b:SetScript("OnLeave", function(self)
+        self.hover:Hide()
+        hidePartyTooltip(self)
+    end)
+    b:SetScript("OnClick", function(self)
+        togglePartyMember(self.member)
+        if GameTooltip and GameTooltip.GetOwner and GameTooltip:GetOwner() == self then
+            showPartyTooltip(self, self.member, self.replaceNpc)
+        end
+    end)
+
+    partyBadgePool[idx] = b
+    return b
+end
+
+local function acquirePartyPill(idx)
+    local p = partyPillPool[idx]
+    if p then
+        p:Show()
+        return p
+    end
+    p = CreateFrame("Button", nil, scrollContent)
+    local fs = bodyFontSize()
+    p:SetHeight(partyPillHeight())
+    p:RegisterForClicks("LeftButtonUp")
+
+    p.bg = p:CreateTexture(nil, "BACKGROUND")
+    p.bg:SetAllPoints()
+    p.bg:SetColorTexture(1, 1, 1, 0.03 * bgAlpha())
+
+    p.hover = p:CreateTexture(nil, "BACKGROUND", nil, 1)
+    p.hover:SetAllPoints()
+    p.hover:SetColorTexture(unpack(Theme.rowHover))
+    p.hover:Hide()
+
+    p.bar = p:CreateTexture(nil, "ARTWORK")
+    p.bar:SetPoint("TOPLEFT", 0, 0)
+    p.bar:SetPoint("BOTTOMLEFT", 0, 0)
+    p.bar:SetWidth(2)
+
+    p.iconBg = CreateFrame("Frame", nil, p)
+    p.iconBg:SetSize(14, 14)
+    p.iconBg:SetPoint("LEFT", 6, 0)
+    p.icon = p.iconBg:CreateTexture(nil, "ARTWORK")
+    p.icon:SetAllPoints()
+    p.initial = W.Text(p.iconBg, 8, Theme.text, "CENTER")
+    p.initial:SetPoint("CENTER", 0, 0)
+    p.initial:Hide()
+
+    p.pin = W.Text(p, 10, Theme.dim, "RIGHT")
+    p.pin:SetWidth(12)
+    p.pin:SetPoint("RIGHT", -6, 0)
+
+    p.status = W.Text(p, math.max(8, fs - 2), Theme.muted, "RIGHT")
+    p.status:SetPoint("RIGHT", p.pin, "LEFT", -4, 0)
+
+    p.name = W.Text(p, math.max(9, fs - 1), Theme.text)
+    p.name:SetPoint("LEFT", 7, 0)
+    p.name:SetPoint("RIGHT", p.status, "LEFT", -6, 0)
+
+    p:SetScript("OnEnter", function(self)
+        self.hover:Show()
+        showPartyTooltip(self, self.member, self.replaceNpc)
+    end)
+    p:SetScript("OnLeave", function(self)
+        self.hover:Hide()
+        hidePartyTooltip(self)
+    end)
+    p:SetScript("OnClick", function(self)
+        togglePartyMember(self.member)
+        if GameTooltip and GameTooltip.GetOwner and GameTooltip:GetOwner() == self then
+            showPartyTooltip(self, self.member, self.replaceNpc)
+        end
+    end)
+
+    partyPillPool[idx] = p
+    return p
+end
+
+local function acquirePartyDetail(idx)
+    local d = partyDetailPool[idx]
+    if d then
+        d:Show()
+        return d
+    end
+    d = CreateFrame("Frame", nil, scrollContent)
+
+    d.bg = d:CreateTexture(nil, "BACKGROUND")
+    d.bg:SetAllPoints()
+    d.bg:SetColorTexture(Theme.inset[1], Theme.inset[2], Theme.inset[3], 0.85 * bgAlpha())
+
+    d.bar = d:CreateTexture(nil, "ARTWORK")
+    d.bar:SetPoint("TOPLEFT", 0, 0)
+    d.bar:SetPoint("BOTTOMLEFT", 0, 0)
+    d.bar:SetWidth(2)
+
+    d.close = W.IconButton(d, W.EUI_ICONS.close, "x", 14, 9, function(self)
+        local parent = self:GetParent()
+        if parent and parent.member then
+            expandedParty[parent.member.shortName] = nil
+            if renderLayout then
+                renderLayout()
+            end
+        end
+    end)
+    d.close:SetPoint("TOPRIGHT", -3, -2)
+
+    local fs = bodyFontSize()
+    local titleH = math.max(18, fs + 7)
+    d.title = W.Text(d, math.max(9, fs - 1), Theme.text)
+    d.title:SetPoint("TOPLEFT", 7, -3)
+    d.title:SetPoint("RIGHT", d.close, "LEFT", -4, 0)
+
+    d.text = W.Text(d, math.max(9, fs - 1), Theme.muted)
+    d.text:SetWordWrap(true)
+    d.text:SetJustifyV("TOP")
+    d.text:SetPoint("TOPLEFT", 7, -titleH)
+    d.text:SetPoint("TOPRIGHT", -6, -titleH)
+
+    partyDetailPool[idx] = d
+    return d
+end
+
+local function acquirePartyTab(idx)
+    local t = partyTabPool[idx]
+    if t then
+        t:Show()
+        return t
+    end
+    t = CreateFrame("Button", nil, partyTabBar)
+    t:SetHeight(PARTY_TAB_BAR_HEIGHT - 1)
+    t:RegisterForClicks("LeftButtonUp")
+
+    t.bg = t:CreateTexture(nil, "BACKGROUND")
+    t.bg:SetAllPoints()
+    t.bg:SetColorTexture(1, 1, 1, 0)
+
+    t.hover = t:CreateTexture(nil, "BACKGROUND", nil, 1)
+    t.hover:SetAllPoints()
+    t.hover:SetColorTexture(unpack(Theme.hoverWash))
+    t.hover:Hide()
+
+    t.underline = t:CreateTexture(nil, "OVERLAY")
+    t.underline:SetHeight(2)
+    t.underline:SetPoint("BOTTOMLEFT", 2, 0)
+    t.underline:SetPoint("BOTTOMRIGHT", -2, 0)
+    t.underline:Hide()
+
+    t.iconBg = CreateFrame("Frame", nil, t)
+    t.iconBg:SetSize(13, 13)
+    t.iconBg:SetPoint("LEFT", 5, 0)
+    t.icon = t.iconBg:CreateTexture(nil, "ARTWORK")
+    t.icon:SetAllPoints()
+    t.initial = W.Text(t.iconBg, 8, Theme.text, "CENTER")
+    t.initial:SetPoint("CENTER", 0, 0)
+    t.initial:Hide()
+
+    t.label = W.Text(t, math.max(9, bodyFontSize() - 1), Theme.muted)
+    t.label:SetPoint("LEFT", t.iconBg, "RIGHT", 4, 0)
+
+    t:SetScript("OnEnter", function(self) self.hover:Show() end)
+    t:SetScript("OnLeave", function(self) self.hover:Hide() end)
+    t:SetScript("OnClick", function(self)
+        local target = self.tabKey
+        if activePartyTab ~= target then
+            activePartyTab = target
+            scrollOffset = 0
+            renderLayout()
+        end
+    end)
+
+    partyTabPool[idx] = t
+    return t
+end
+
+local function acquirePartyStepCard(idx)
+    local sc = partyStepCardPool[idx]
+    if sc then
+        sc:Show()
+        return sc
+    end
+    sc = CreateFrame("Frame", nil, scrollContent)
+    local fs = bodyFontSize()
+    local bH = bannerHeight()
+
+    sc.bg = sc:CreateTexture(nil, "BACKGROUND")
+    sc.bg:SetAllPoints()
+    sc.bg:SetColorTexture(Theme.inset[1], Theme.inset[2], Theme.inset[3], 0.72 * bgAlpha())
+
+    sc.hdrBg = sc:CreateTexture(nil, "BACKGROUND", nil, 1)
+    sc.hdrBg:SetPoint("TOPLEFT", 0, 0)
+    sc.hdrBg:SetPoint("TOPRIGHT", 0, 0)
+    sc.hdrBg:SetHeight(bH)
+    sc.hdrBg:SetColorTexture(1, 1, 1, 0.035 * bgAlpha())
+
+    sc.pill = sc:CreateTexture(nil, "ARTWORK")
+    sc.pill:SetPoint("TOPLEFT", 0, 0)
+    sc.pill:SetPoint("BOTTOMLEFT", 0, 0)
+    sc.pill:SetWidth(2)
+
+    sc.title = W.Text(sc, math.max(9, fs - 1), Theme.text)
+    sc.title:SetPoint("TOPLEFT", 7, -3)
+    sc.title:SetPoint("TOPRIGHT", -44, -3)
+
+    sc.tag = W.Text(sc, math.max(8, fs - 2), Theme.sticky, "RIGHT")
+    sc.tag:SetPoint("TOPRIGHT", -6, -4)
+
+    sc.text = W.Text(sc, fs, Theme.text)
+    sc.text:SetWordWrap(true)
+    sc.text:SetJustifyV("TOP")
+    sc.text:SetPoint("TOPLEFT", 7, -(bH + 4))
+    sc.text:SetPoint("TOPRIGHT", -6, -(bH + 4))
+
+    partyStepCardPool[idx] = sc
+    return sc
+end
+
 -- Scroll handling -----------------------------------------------------------
+
+local lastPartyBadgeCount = 0
+local lastPartyPillCount = 0
+local lastPartyDetailCount = 0
+local lastPartyTabCount = 0
+local lastPartyStepCardCount = 0
+
+local function updatePartyBadgePositions()
+    if lastPartyBadgeCount <= 0 or not (body and scrollClip) then
+        return
+    end
+    local side = ns.NormalizePartyPortraitSide(ns.db and ns.db.partyPortraitSide)
+    local extraChromeH = lastTabBarShown and (PARTY_TAB_BAR_HEIGHT + 1) or 0
+    local estViewH = math.max(0, (frame and frame:GetHeight() or 0) - HEADER_HEIGHT - extraChromeH - (BODY_PAD_Y * 2))
+    local viewH = math.max(scrollClip:GetHeight() or 0, estViewH)
+    if viewH <= 1 then
+        viewH = math.max(1, contentHeight)
+    end
+    local step = PARTY_BADGE_SIZE + 2
+    for i = 1, lastPartyBadgeCount do
+        local b = partyBadgePool[i]
+        if b and b.contentY then
+            local visY = b.contentY - scrollOffset
+            if visY >= -4 and visY <= (viewH + 4) then
+                local slot = b.borderSlot or 0
+                b:ClearAllPoints()
+                if side == "right" then
+                    b:SetPoint("CENTER", body, "TOPRIGHT", BODY_PAD_X + slot * step, -visY)
+                else
+                    b:SetPoint("CENTER", body, "TOPLEFT", -BODY_PAD_X - slot * step, -visY)
+                end
+                b:Show()
+            else
+                b:Hide()
+            end
+        end
+    end
+end
 
 local function applyScroll(offset)
     local viewH = scrollClip and scrollClip:GetHeight() or 1
@@ -554,6 +1065,7 @@ local function applyScroll(offset)
     scrollContent:ClearAllPoints()
     scrollContent:SetPoint("TOPLEFT", scrollClip, "TOPLEFT", 0, scrollOffset)
     scrollContent:SetPoint("TOPRIGHT", scrollClip, "TOPRIGHT", 0, scrollOffset)
+    updatePartyBadgePositions()
 end
 
 -- Guide Picker Popup (fast, flat, searchable) -------------------------------
@@ -761,7 +1273,7 @@ end
 
 -- Main render pass (coalesced, zero steady-state allocations) ---------------
 
-local function hidePoolsFrom(bannerIdx, elemIdx, upIdx)
+local function hidePoolsFrom(bannerIdx, elemIdx, upIdx, badgeIdx, pillIdx, detailIdx, tabIdx, pCardIdx)
     for i = bannerIdx + 1, #stepBannerPool do
         stepBannerPool[i]:Hide()
     end
@@ -771,30 +1283,56 @@ local function hidePoolsFrom(bannerIdx, elemIdx, upIdx)
     for i = upIdx + 1, #upcomingRowPool do
         upcomingRowPool[i]:Hide()
     end
+    badgeIdx = badgeIdx or 0
+    pillIdx = pillIdx or 0
+    detailIdx = detailIdx or 0
+    tabIdx = tabIdx or 0
+    pCardIdx = pCardIdx or 0
+    for i = badgeIdx + 1, #partyBadgePool do
+        partyBadgePool[i]:Hide()
+    end
+    for i = pillIdx + 1, #partyPillPool do
+        partyPillPool[i]:Hide()
+    end
+    for i = detailIdx + 1, #partyDetailPool do
+        partyDetailPool[i]:Hide()
+    end
+    for i = tabIdx + 1, #partyTabPool do
+        partyTabPool[i]:Hide()
+    end
+    for i = pCardIdx + 1, #partyStepCardPool do
+        partyStepCardPool[i]:Hide()
+    end
+    lastPartyBadgeCount = badgeIdx
+    lastPartyPillCount = pillIdx
+    lastPartyDetailCount = detailIdx
+    lastPartyTabCount = tabIdx
+    lastPartyStepCardCount = pCardIdx
 end
 
-local function renderLayout()
-    if not frame then
-        return
-    end
-    local w = cardWidth()
-    local maxH = cardMaxHeight()
-    local minimized = ns.db and ns.db.minimized == true
-    local up = isExpandUpwards()
-    applyChromeLayout()
-    frame:SetWidth(w)
-    if minimized then
-        minBtn:SetIcon(up and W.EUI_ICONS.collapse or W.EUI_ICONS.expand, "+")
-    else
-        minBtn:SetIcon(up and W.EUI_ICONS.expand or W.EUI_ICONS.collapse, "-")
-    end
+local partyByStep = {}
+local partyPlaced = {}
+local partyTopOffCard = {}
+local partyBottomOffCard = {}
+local partySameGuide = {}
+local partyActiveNames = {}
 
-    local state = Killer.GetState()
-    local guide = state and state.guide
-    local hasGuide = guide and not guide.empty and (state.totalSteps or 0) > 0
-    syncQuestTracker(hasGuide)
+-- Reused layout pass cursor so render helpers do zero per-frame allocations.
+local ctx = {
+    y = 0,
+    innerW = 260,
+    textW = 232,
+    guide = nil,
+    replaceNpc = nil,
+    bannerIdx = 0,
+    elemIdx = 0,
+    upIdx = 0,
+    badgeIdx = 0,
+    pillIdx = 0,
+    detailIdx = 0,
+}
 
-    -- Update 2px header accent strip as a live guide progress bar (or full width if disabled).
+local function renderHeaderBar(w, up, state, guide, hasGuide)
     local barMaxW = math.max(1, w - 2)
     local barLeft = up and "BOTTOMLEFT" or "TOPLEFT"
     local barRight = up and "BOTTOMRIGHT" or "TOPRIGHT"
@@ -825,10 +1363,456 @@ local function renderLayout()
         stepBadge:SetText("")
         stepBadge:Hide()
     end
+end
+
+local function renderPartyDetail(member)
+    ctx.detailIdx = ctx.detailIdx + 1
+    local d = acquirePartyDetail(ctx.detailIdx)
+    d.member = member
+    local r, g, b = W.ClassColor(member.class)
+    d.bar:SetColorTexture(r, g, b, 0.95)
+    local hdr = member.shortName or member.name or "Party"
+    if member.primaryStep then
+        hdr = hdr .. " · Step " .. tostring(member.primaryStep)
+    end
+    if type(member.guideName) == "string" and member.guideName ~= "" and ctx.guide and member.guideName ~= ctx.guide.name then
+        hdr = hdr .. " (" .. member.guideName .. ")"
+    end
+    d.title:SetText(hdr)
+    d.title:SetTextColor(r, g, b, 1)
+    d.text:SetWidth(math.max(80, ctx.innerW - 14))
+    local formatted = ns.FormatPartyStepText(member.steps, ctx.replaceNpc)
+    d.text:SetText(formatted ~= "" and formatted or "No active objectives")
+    local textH = d.text:GetStringHeight() or 12
+    local titleH = math.max(18, bodyFontSize() + 7)
+    local boxH = math.max(titleH + 14, titleH + math.ceil(textH) + 6)
+    d:SetHeight(boxH)
+    d:ClearAllPoints()
+    d:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -ctx.y)
+    d:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -ctx.y)
+    ctx.y = ctx.y + boxH + 3
+end
+
+local function placeBorderPartyBadge(member, centerY, slotIdx)
+    partyPlaced[member] = true
+    ctx.badgeIdx = ctx.badgeIdx + 1
+    local badge = acquirePartyBadge(ctx.badgeIdx)
+    badge.member = member
+    badge.replaceNpc = ctx.replaceNpc
+    badge.contentY = centerY
+    badge.borderSlot = slotIdx or 0
+    if badge.SetFrameLevel then
+        badge:SetFrameLevel((frame and frame.GetFrameLevel and frame:GetFrameLevel() or 2) + 8)
+    end
+    local r, g, b = W.ApplyUnitPortrait(badge.icon, badge.initial, member)
+    if expandedParty[member.shortName] then
+        badge.border:SetColor(Theme.accent[1], Theme.accent[2], Theme.accent[3], 1)
+    else
+        badge.border:SetColor(r, g, b, 0.9)
+    end
+    return badge
+end
+
+local function placeRowPartyBadges(members, centerY)
+    for idx = 1, #members do
+        placeBorderPartyBadge(members[idx], centerY, idx - 1)
+    end
+end
+
+local function renderPartyPill(item)
+    local m = item.member
+    ctx.pillIdx = ctx.pillIdx + 1
+    local p = acquirePartyPill(ctx.pillIdx)
+    local pH = partyPillHeight()
+    p.member = m
+    p.replaceNpc = ctx.replaceNpc
+    p.iconBg:Hide()
+    local r, g, b = W.ClassColor(m.class)
+    p.bar:SetColorTexture(r, g, b, 0.95)
+    p.name:SetText(m.shortName or m.name or "Party")
+    p.name:SetTextColor(r, g, b, 1)
+    p.status:SetText(item.statusText or "")
+    local pinned = expandedParty[m.shortName] == true
+    p.pin:SetText(pinned and "-" or "+")
+    p.pin:SetTextColor(unpack(pinned and Theme.accent or Theme.dim))
+    p:ClearAllPoints()
+    p:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -ctx.y)
+    p:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -ctx.y)
+    placeBorderPartyBadge(m, ctx.y + (pH * 0.5), 0)
+    ctx.y = ctx.y + pH + 2
+    if pinned then
+        renderPartyDetail(m)
+    end
+end
+
+local function renderExpandedRowParty(members)
+    if not (members and #members > 0) then
+        return
+    end
+    for i = 1, #members do
+        if expandedParty[members[i].shortName] then
+            renderPartyDetail(members[i])
+        end
+    end
+end
+
+local function renderActiveSteps(activeSteps, activeCount, state)
+    local bH = bannerHeight()
+    for i = 1, activeCount do
+        local step = activeSteps[i]
+        if step then
+            ctx.bannerIdx = ctx.bannerIdx + 1
+            local banner = acquireBanner(ctx.bannerIdx)
+            banner.step = step
+            local pillColor = step.sticky and Theme.sticky or Theme.accent
+            banner.pill:SetColorTexture(pillColor[1], pillColor[2], pillColor[3], 0.95)
+            local title = step.title and ns.FormatRXPText(step.title, ctx.replaceNpc)
+                or ("Step " .. tostring(step.index or state.currentStep or i))
+            banner.label:SetText(title)
+
+            local rightAnchor = nil
+            if step.sticky then
+                banner.dismiss:Show()
+                banner.tag:ClearAllPoints()
+                banner.tag:SetPoint("RIGHT", banner.dismiss, "LEFT", -4, 0)
+                banner.tag:SetText("STICKY")
+                banner.tag:SetTextColor(unpack(Theme.sticky))
+                banner.tag:Show()
+                rightAnchor = banner.tag
+            else
+                banner.dismiss:Hide()
+                banner.tag:ClearAllPoints()
+                banner.tag:SetPoint("RIGHT", -6, 0)
+                local done, total = ns.StepProgress(step)
+                if total > 0 then
+                    banner.tag:SetFormattedText("%d/%d", done, total)
+                    banner.tag:SetTextColor(unpack(done >= total and Theme.done or Theme.muted))
+                    banner.tag:Show()
+                    rightAnchor = banner.tag
+                else
+                    banner.tag:Hide()
+                end
+            end
+
+            banner:ClearAllPoints()
+            banner:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -ctx.y)
+            banner:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -ctx.y)
+
+            local stepParty = step.index and partyByStep[step.index] or nil
+            banner.label:ClearAllPoints()
+            banner.label:SetPoint("LEFT", 6, 0)
+            banner.label:SetPoint("RIGHT", -40, 0)
+            if stepParty and #stepParty > 0 then
+                placeRowPartyBadges(stepParty, ctx.y + (bH * 0.5))
+            end
+            ctx.y = ctx.y + bH + 2
+
+            local elements = step.elements
+            if type(elements) == "table" then
+                for j = 1, #elements do
+                    local el = elements[j]
+                    if ns.IsElementVisible(el, step) then
+                        ctx.elemIdx = ctx.elemIdx + 1
+                        local row = acquireElementRow(ctx.elemIdx)
+                        row.element = el
+                        row:SetWidth(ctx.innerW)
+
+                        local isDone = (el.completed or el.skip) == true
+                        if el.textOnly then
+                            row.check:Hide()
+                            row.text:ClearAllPoints()
+                            row.text:SetPoint("TOPLEFT", 6, -2)
+                            row.text:SetPoint("TOPRIGHT", -4, -2)
+                        else
+                            row.check:Show()
+                            row.check:SetChecked(isDone)
+                            row.text:ClearAllPoints()
+                            row.text:SetPoint("TOPLEFT", 22, -2)
+                            row.text:SetPoint("TOPRIGHT", -4, -2)
+                        end
+
+                        row.text:SetWidth(el.textOnly and (ctx.innerW - 10) or ctx.textW)
+                        local formatted = ns.FormatRXPText(el.text, ctx.replaceNpc)
+                        if el.tag and state.rxp and state.rxp.icons and state.rxp.icons[el.tag] then
+                            local iconStr = el.icon or state.rxp.icons[el.tag]
+                            if type(iconStr) == "string" and iconStr ~= "" and not formatted:find("|T", 1, true) then
+                                formatted = iconStr .. " " .. formatted
+                            end
+                        end
+                        row.text:SetText(formatted)
+                        if isDone and not el.textOnly then
+                            row.text:SetTextColor(unpack(Theme.dim))
+                            row:SetAlpha(0.65)
+                        else
+                            row.text:SetTextColor(unpack(Theme.text))
+                            row:SetAlpha(1)
+                        end
+
+                        local textH = row.text:GetStringHeight() or 12
+                        local rowH = math.max(ELEMENT_MIN_HEIGHT, math.ceil(textH) + ELEMENT_PAD_Y)
+                        row:SetHeight(rowH)
+                        row:ClearAllPoints()
+                        row:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -ctx.y)
+                        row:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -ctx.y)
+                        ctx.y = ctx.y + rowH + 1
+                    end
+                end
+            end
+            renderExpandedRowParty(stepParty)
+            ctx.y = ctx.y + 4
+        end
+    end
+end
+
+local function renderUpcomingSteps(guide, cur, maxH)
+    local showUp = ns.db and ns.db.showUpcoming ~= false
+    local autoFill = not ns.db or ns.db.autoFillUpcoming ~= false
+    local upRowH = upcomingRowHeight()
+    local upCount
+    if autoFill then
+        local chromeH = HEADER_HEIGHT + (BODY_PAD_Y * 2) + 4
+        local availH = maxH - chromeH - ctx.y - 5
+        upCount = math.max(0, math.floor(availH / upRowH))
+    else
+        upCount = (ns.db and ns.db.upcomingCount) or 6
+    end
+
+    local steps = guide.steps
+    if not (showUp and upCount > 0 and type(steps) == "table" and cur < #steps) then
+        upcomingDivider:Hide()
+        return
+    end
+
+    local playerLevel = UnitLevel and UnitLevel("player") or nil
+    local stepSkip = _G.RXPCData and _G.RXPCData.stepSkip or nil
+    local startY = ctx.y
+    local added = 0
+    for sIdx = cur + 1, #steps do
+        if added >= upCount then
+            break
+        end
+        local st = steps[sIdx]
+        if ns.IsUpcomingStepVisible(st, playerLevel, stepSkip) then
+            if added == 0 then
+                upcomingDivider:ClearAllPoints()
+                upcomingDivider:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -ctx.y)
+                upcomingDivider:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -ctx.y)
+                upcomingDivider:Show()
+                ctx.y = ctx.y + 5
+            end
+            added = added + 1
+            ctx.upIdx = ctx.upIdx + 1
+            local row = acquireUpcomingRow(ctx.upIdx)
+            row.stepIndex = sIdx
+            row.num:SetFormattedText("%d", sIdx)
+            row.text:SetText(ns.StepSummary(st, sIdx, ctx.replaceNpc))
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -ctx.y)
+            row:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -ctx.y)
+
+            local rowParty = partyByStep[sIdx]
+            row.text:ClearAllPoints()
+            row.text:SetPoint("LEFT", row.num, "RIGHT", 6, 0)
+            row.text:SetPoint("RIGHT", -4, 0)
+            if rowParty and #rowParty > 0 then
+                placeRowPartyBadges(rowParty, ctx.y + (upRowH * 0.5))
+            end
+
+            ctx.y = ctx.y + upRowH
+            renderExpandedRowParty(rowParty)
+        end
+    end
+    if added == 0 then
+        upcomingDivider:Hide()
+        ctx.y = startY
+    end
+end
+
+local function renderBottomOffCardParty(sameGuideCount, cur)
+    local bottomCount = 0
+    for i = 1, sameGuideCount do
+        local m = partySameGuide[i]
+        if m and not partyPlaced[m] then
+            bottomCount = bottomCount + 1
+            local slot = partyBottomOffCard[bottomCount]
+            if not slot then
+                slot = {}
+                partyBottomOffCard[bottomCount] = slot
+            end
+            slot.member = m
+            slot.statusText = ns.PartyOffCardStatus(m, cur, true)
+        end
+    end
+    if bottomCount > 0 then
+        ctx.y = ctx.y + 3
+        for i = 1, bottomCount do
+            renderPartyPill(partyBottomOffCard[i])
+        end
+    end
+end
+
+local function renderPartyTabBar(w, partyList, partyCount)
+    local totalTabs = 1 + partyCount
+    local availW = math.max(80, w - 10)
+    local maxSingleW = math.max(44, math.floor(availW / totalTabs) - 2)
+    local tx = 4
+    local activeMember = nil
+
+    -- Tab 1: "You" (player's own steps)
+    local youTab = acquirePartyTab(1)
+    youTab.tabKey = nil
+    youTab.iconBg:Hide()
+    youTab.label:ClearAllPoints()
+    youTab.label:SetPoint("CENTER", 0, 0)
+    youTab.label:SetWidth(0)
+    youTab.label:SetText("You")
+    local youW = ns.Clamp(math.ceil(youTab.label:GetStringWidth() or 24) + 14, 34, maxSingleW)
+    youTab:SetWidth(youW)
+    if activePartyTab == nil then
+        youTab.label:SetTextColor(unpack(Theme.accent))
+        youTab.bg:SetColorTexture(1, 1, 1, 0.045)
+        youTab.underline:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.95)
+        youTab.underline:Show()
+    else
+        youTab.label:SetTextColor(unpack(Theme.muted))
+        youTab.bg:SetColorTexture(1, 1, 1, 0)
+        youTab.underline:Hide()
+    end
+    youTab:ClearAllPoints()
+    youTab:SetPoint("BOTTOMLEFT", partyTabBar, "BOTTOMLEFT", tx, 0)
+    tx = tx + youW + 2
+
+    -- Tabs 2..N: Party members
+    for i = 1, partyCount do
+        local m = partyList[i]
+        local tab = acquirePartyTab(i + 1)
+        tab.tabKey = m.shortName
+        local isActive = (activePartyTab ~= nil and activePartyTab == m.shortName)
+        if isActive then
+            activeMember = m
+        end
+        tab.iconBg:Show()
+        local r, g, b = W.ApplyUnitPortrait(tab.icon, tab.initial, m)
+        tab.label:ClearAllPoints()
+        tab.label:SetPoint("LEFT", tab.iconBg, "RIGHT", 4, 0)
+        tab.label:SetWidth(0)
+        tab.label:SetText(m.shortName or m.name or "Party")
+        local textW = math.ceil(tab.label:GetStringWidth() or 36)
+        local tabW = ns.Clamp(26 + textW, 46, maxSingleW)
+        tab:SetWidth(tabW)
+        tab.label:SetWidth(math.max(14, tabW - 26))
+        if isActive then
+            tab.label:SetTextColor(r, g, b, 1)
+            tab.bg:SetColorTexture(1, 1, 1, 0.045)
+            tab.underline:SetColorTexture(r, g, b, 0.95)
+            tab.underline:Show()
+        else
+            tab.label:SetTextColor(unpack(Theme.muted))
+            tab.bg:SetColorTexture(1, 1, 1, 0)
+            tab.underline:Hide()
+        end
+        tab:ClearAllPoints()
+        tab:SetPoint("BOTTOMLEFT", partyTabBar, "BOTTOMLEFT", tx, 0)
+        tx = tx + tabW + 2
+    end
+
+    if activePartyTab ~= nil and not activeMember then
+        activePartyTab = nil
+        youTab.label:SetTextColor(unpack(Theme.accent))
+        youTab.bg:SetColorTexture(1, 1, 1, 0.045)
+        youTab.underline:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.95)
+        youTab.underline:Show()
+    end
+    return totalTabs, activeMember
+end
+
+local function renderPartyMemberView(member, guide)
+    local myGuideName = guide and guide.name
+    if type(member.guideName) == "string" and member.guideName ~= "" and member.guideName ~= myGuideName then
+        partyGuideSubText:SetText(member.guideName)
+        partyGuideSubText:ClearAllPoints()
+        partyGuideSubText:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 2, -ctx.y)
+        partyGuideSubText:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", -2, -ctx.y)
+        partyGuideSubText:Show()
+        ctx.y = ctx.y + 15
+    else
+        partyGuideSubText:Hide()
+    end
+
+    local cardIdx = 0
+    local steps = member.steps
+    local r, g, b = W.ClassColor(member.class)
+    local bH = bannerHeight()
+    if type(steps) == "table" then
+        for i = 1, #steps do
+            local st = steps[i]
+            if type(st) == "table" and not st.hidewindow and not st.hidetip then
+                cardIdx = cardIdx + 1
+                local sc = acquirePartyStepCard(cardIdx)
+                local pillR, pillG, pillB = r, g, b
+                if st.sticky then
+                    pillR, pillG, pillB = Theme.sticky[1], Theme.sticky[2], Theme.sticky[3]
+                    sc.tag:SetText("STICKY")
+                    sc.tag:SetTextColor(unpack(Theme.sticky))
+                    sc.tag:Show()
+                else
+                    sc.tag:Hide()
+                end
+                sc.pill:SetColorTexture(pillR, pillG, pillB, 0.95)
+                local title = (type(st.title) == "string" and st.title ~= "" and ns.FormatRXPText(st.title, ctx.replaceNpc))
+                    or (st.index and ("Step " .. tostring(st.index)))
+                    or ("Step " .. tostring(i))
+                sc.title:SetText(title)
+                sc.title:SetTextColor(st.sticky and Theme.sticky[1] or r, st.sticky and Theme.sticky[2] or g, st.sticky and Theme.sticky[3] or b, 1)
+
+                local formatted = ns.FormatMultilineRXPText(st.text, ctx.replaceNpc)
+                sc.text:SetWidth(math.max(80, ctx.innerW - 14))
+                sc.text:SetText(formatted ~= "" and formatted or " ")
+                local textH = sc.text:GetStringHeight() or 12
+                local boxH = math.max(bH + 18, bH + 4 + math.ceil(textH) + 6)
+                sc:SetHeight(boxH)
+                sc:ClearAllPoints()
+                sc:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -ctx.y)
+                sc:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -ctx.y)
+                ctx.y = ctx.y + boxH + 5
+            end
+        end
+    end
+    return cardIdx
+end
+
+renderLayout = function()
+    if not frame then
+        return
+    end
+    local w = cardWidth()
+    local maxH = cardMaxHeight()
+    local minimized = ns.db and ns.db.minimized == true
+    local up = isExpandUpwards()
+
+    local state = Killer.GetState()
+    local guide = state and state.guide
+    local hasGuide = guide and not guide.empty and (state.totalSteps or 0) > 0
+    local partyList, partyCount = Killer.GetPartyMembers()
+    local tabMode = ns.db and ns.db.partyMode == "tabs"
+    local showTabBar = (not minimized) and tabMode and partyCount > 0
+
+    applyChromeLayout(showTabBar)
+    frame:SetWidth(w)
+    if minimized then
+        minBtn:SetIcon(up and W.EUI_ICONS.collapse or W.EUI_ICONS.expand, "+")
+    else
+        minBtn:SetIcon(up and W.EUI_ICONS.expand or W.EUI_ICONS.collapse, "-")
+    end
+
+    syncQuestTracker(hasGuide)
+    renderHeaderBar(w, up, state, guide, hasGuide)
 
     if minimized then
         body:Hide()
         headerLine:Hide()
+        if partyTabBar then partyTabBar:Hide() end
+        if partyTabLine then partyTabLine:Hide() end
         setCardHeight(HEADER_HEIGHT + 2)
         return
     end
@@ -836,13 +1820,41 @@ local function renderLayout()
     body:Show()
     headerLine:Show()
 
-    local bannerIdx, elemIdx, upIdx = 0, 0, 0
-    local y = 0
-    local innerW = w - (BODY_PAD_X * 2) - 8
-    local textW = math.max(80, innerW - 28)
+    local tabIdx, viewedMember = 0, nil
+    if showTabBar then
+        tabIdx, viewedMember = renderPartyTabBar(w, partyList, partyCount)
+    else
+        activePartyTab = nil
+    end
+    local extraChromeH = showTabBar and (PARTY_TAB_BAR_HEIGHT + 1) or 0
+
+    ctx.y = 0
+    ctx.innerW = w - (BODY_PAD_X * 2) - 8
+    ctx.textW = math.max(80, ctx.innerW - 28)
+    ctx.guide = guide
+    ctx.replaceNpc = state and state.replaceNpcIds
+    ctx.bannerIdx, ctx.elemIdx, ctx.upIdx = 0, 0, 0
+    ctx.badgeIdx, ctx.pillIdx, ctx.detailIdx = 0, 0, 0
+
+    -- Tabbed mode viewing a teammate's active steps inside the same card
+    if viewedMember then
+        emptyText:Hide()
+        upcomingDivider:Hide()
+        local pCardIdx = renderPartyMemberView(viewedMember, guide)
+        hidePoolsFrom(0, 0, 0, 0, 0, 0, tabIdx, pCardIdx)
+        contentHeight = math.max(24, ctx.y)
+        scrollContent:SetHeight(contentHeight)
+        local desiredH = HEADER_HEIGHT + extraChromeH + (BODY_PAD_Y * 2) + contentHeight + 4
+        local finalH = unlockActive and maxH or ns.Clamp(desiredH, HEADER_HEIGHT + extraChromeH + 44, maxH)
+        setCardHeight(finalH)
+        applyScroll(scrollOffset)
+        return
+    end
+
+    if partyGuideSubText then partyGuideSubText:Hide() end
 
     if not hasGuide then
-        hidePoolsFrom(0, 0, 0)
+        hidePoolsFrom(0, 0, 0, 0, 0, 0, tabIdx, 0)
         upcomingDivider:Hide()
         emptyText:Show()
         if not Killer.GetRXP() then
@@ -851,7 +1863,7 @@ local function renderLayout()
             emptyText:SetText("No active guide.\nClick [G] to pick a RestedXP guide.")
         end
         contentHeight = 44
-        local h = ns.Clamp(HEADER_HEIGHT + BODY_PAD_Y * 2 + contentHeight + 4, HEADER_HEIGHT + 48, maxH)
+        local h = ns.Clamp(HEADER_HEIGHT + extraChromeH + BODY_PAD_Y * 2 + contentHeight + 4, HEADER_HEIGHT + extraChromeH + 48, maxH)
         setCardHeight(h)
         applyScroll(0)
         return
@@ -859,161 +1871,51 @@ local function renderLayout()
 
     emptyText:Hide()
     local activeSteps, activeCount = ns.SortActiveSteps(state.activeSteps, orderedSteps)
-    local replaceNpc = state.replaceNpcIds
-
-    if activeCount > 0 then
-        for i = 1, activeCount do
-            local step = activeSteps[i]
-            if step then
-                bannerIdx = bannerIdx + 1
-                local banner = acquireBanner(bannerIdx)
-                banner.step = step
-                local pillColor = step.sticky and Theme.sticky or Theme.accent
-                banner.pill:SetColorTexture(pillColor[1], pillColor[2], pillColor[3], 0.95)
-                local title = step.title and ns.FormatRXPText(step.title, replaceNpc)
-                    or ("Step " .. tostring(step.index or state.currentStep or i))
-                banner.label:SetText(title)
-                if step.sticky then
-                    banner.dismiss:Show()
-                    banner.tag:ClearAllPoints()
-                    banner.tag:SetPoint("RIGHT", banner.dismiss, "LEFT", -4, 0)
-                    banner.tag:SetText("STICKY")
-                    banner.tag:SetTextColor(unpack(Theme.sticky))
-                    banner.tag:Show()
-                else
-                    banner.dismiss:Hide()
-                    banner.tag:ClearAllPoints()
-                    banner.tag:SetPoint("RIGHT", -6, 0)
-                    local done, total = ns.StepProgress(step)
-                    if total > 0 then
-                        banner.tag:SetFormattedText("%d/%d", done, total)
-                        banner.tag:SetTextColor(unpack(done >= total and Theme.done or Theme.muted))
-                        banner.tag:Show()
-                    else
-                        banner.tag:Hide()
-                    end
-                end
-                banner:ClearAllPoints()
-                banner:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -y)
-                banner:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -y)
-                y = y + STEP_BANNER_HEIGHT + 2
-
-                local elements = step.elements
-                if type(elements) == "table" then
-                    for j = 1, #elements do
-                        local el = elements[j]
-                        if ns.IsElementVisible(el, step) then
-                            elemIdx = elemIdx + 1
-                            local row = acquireElementRow(elemIdx)
-                            row.element = el
-                            row:SetWidth(innerW)
-
-                            local isDone = (el.completed or el.skip) == true
-                            if el.textOnly then
-                                row.check:Hide()
-                                row.text:ClearAllPoints()
-                                row.text:SetPoint("TOPLEFT", 6, -2)
-                                row.text:SetPoint("TOPRIGHT", -4, -2)
-                            else
-                                row.check:Show()
-                                row.check:SetChecked(isDone)
-                                row.text:ClearAllPoints()
-                                row.text:SetPoint("TOPLEFT", 22, -2)
-                                row.text:SetPoint("TOPRIGHT", -4, -2)
-                            end
-
-                            row.text:SetWidth(el.textOnly and (innerW - 10) or textW)
-                            local formatted = ns.FormatRXPText(el.text, replaceNpc)
-                            if el.tag and state.rxp and state.rxp.icons and state.rxp.icons[el.tag] then
-                                local iconStr = el.icon or state.rxp.icons[el.tag]
-                                if type(iconStr) == "string" and iconStr ~= "" and not formatted:find("|T", 1, true) then
-                                    formatted = iconStr .. " " .. formatted
-                                end
-                            end
-                            row.text:SetText(formatted)
-                            if isDone and not el.textOnly then
-                                row.text:SetTextColor(unpack(Theme.dim))
-                                row:SetAlpha(0.65)
-                            else
-                                row.text:SetTextColor(unpack(Theme.text))
-                                row:SetAlpha(1)
-                            end
-
-                            local textH = row.text:GetStringHeight() or 12
-                            local rowH = math.max(ELEMENT_MIN_HEIGHT, math.ceil(textH) + ELEMENT_PAD_Y)
-                            row:SetHeight(rowH)
-                            row:ClearAllPoints()
-                            row:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -y)
-                            row:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -y)
-                            y = y + rowH + 1
-                        end
-                    end
-                end
-                y = y + 4
-            end
-        end
-    end
-
-    -- Optional compact upcoming steps preview list (filters out empty/hidden/level-gated steps).
-    -- When autoFillUpcoming is enabled, dynamically fills the remaining space up to maxHeight.
-    local showUp = ns.db and ns.db.showUpcoming ~= false
-    local autoFill = not ns.db or ns.db.autoFillUpcoming ~= false
-    local upCount
-    if autoFill then
-        local chromeH = HEADER_HEIGHT + (BODY_PAD_Y * 2) + 4
-        local availH = maxH - chromeH - y - 5
-        upCount = math.max(0, math.floor(availH / UPCOMING_ROW_HEIGHT))
-    else
-        upCount = (ns.db and ns.db.upcomingCount) or 6
-    end
-    local steps = guide.steps
     local cur = state.currentStep or 1
 
-    if showUp and upCount > 0 and type(steps) == "table" and cur < #steps then
-        local playerLevel = UnitLevel and UnitLevel("player") or nil
-        local stepSkip = _G.RXPCData and _G.RXPCData.stepSkip or nil
-        local startY = y
-        local added = 0
-        for sIdx = cur + 1, #steps do
-            if added >= upCount then
-                break
-            end
-            local st = steps[sIdx]
-            if ns.IsUpcomingStepVisible(st, playerLevel, stepSkip) then
-                if added == 0 then
-                    upcomingDivider:ClearAllPoints()
-                    upcomingDivider:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -y)
-                    upcomingDivider:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -y)
-                    upcomingDivider:Show()
-                    y = y + 5
-                end
-                added = added + 1
-                upIdx = upIdx + 1
-                local row = acquireUpcomingRow(upIdx)
-                row.stepIndex = sIdx
-                row.num:SetFormattedText("%d", sIdx)
-                row.text:SetText(ns.StepSummary(st, sIdx, replaceNpc))
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -y)
-                row:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -y)
-                y = y + UPCOMING_ROW_HEIGHT
-            end
+    local minActiveIdx = cur
+    for i = 1, activeCount do
+        local stIdx = activeSteps[i] and activeSteps[i].index
+        if type(stIdx) == "number" and stIdx < minActiveIdx then
+            minActiveIdx = stIdx
         end
-        if added == 0 then
-            upcomingDivider:Hide()
-            y = startY
-        end
-    else
-        upcomingDivider:Hide()
     end
 
-    hidePoolsFrom(bannerIdx, elemIdx, upIdx)
+    for k in pairs(partyPlaced) do partyPlaced[k] = nil end
+    local minList, minCount = nil, 0
+    if not tabMode then
+        minList, minCount = partyList, partyCount
+    end
+    local topOffCount, sameGuideCount = ns.PartitionPartyMembers(
+        minList, minCount, guide, cur, minActiveIdx,
+        partyTopOffCard, partySameGuide, partyByStep, partyActiveNames
+    )
+    for k in pairs(expandedParty) do
+        if not partyActiveNames[k] then
+            expandedParty[k] = nil
+        end
+    end
 
-    contentHeight = math.max(24, y)
+    if topOffCount > 0 then
+        for i = 1, topOffCount do
+            renderPartyPill(partyTopOffCard[i])
+        end
+        ctx.y = ctx.y + 3
+    end
+
+    if activeCount > 0 then
+        renderActiveSteps(activeSteps, activeCount, state)
+    end
+    renderUpcomingSteps(guide, cur, maxH - extraChromeH)
+    renderBottomOffCardParty(sameGuideCount, cur)
+
+    hidePoolsFrom(ctx.bannerIdx, ctx.elemIdx, ctx.upIdx, ctx.badgeIdx, ctx.pillIdx, ctx.detailIdx, tabIdx, 0)
+
+    contentHeight = math.max(24, ctx.y)
     scrollContent:SetHeight(contentHeight)
 
-    local desiredH = HEADER_HEIGHT + (BODY_PAD_Y * 2) + contentHeight + 4
-    local finalH = unlockActive and maxH or ns.Clamp(desiredH, HEADER_HEIGHT + 44, maxH)
+    local desiredH = HEADER_HEIGHT + extraChromeH + (BODY_PAD_Y * 2) + contentHeight + 4
+    local finalH = unlockActive and maxH or ns.Clamp(desiredH, HEADER_HEIGHT + extraChromeH + 44, maxH)
     setCardHeight(finalH)
     applyScroll(scrollOffset)
 end
@@ -1123,6 +2025,15 @@ function Card.SetBackgroundAlpha(alpha)
     end
 end
 
+function Card.SetFontSize(size)
+    if not ns.db then
+        return
+    end
+    ns.db.fontSize = ns.Clamp(math.floor((tonumber(size) or ns.FONT_DEFAULT_SIZE) + 0.5), ns.FONT_MIN_SIZE, ns.FONT_MAX_SIZE)
+    applyFontSizes()
+    renderLayout()
+end
+
 function Card.SetExpandUpwards(enabled)
     if not ns.db then
         return
@@ -1191,6 +2102,54 @@ end
 
 function Card.GetFrame()
     return frame
+end
+
+function Card.TogglePartyExpanded(shortName)
+    if type(shortName) ~= "string" or shortName == "" then
+        return false
+    end
+    if expandedParty[shortName] then
+        expandedParty[shortName] = nil
+    else
+        expandedParty[shortName] = true
+    end
+    renderLayout()
+    return expandedParty[shortName] == true
+end
+
+function Card.GetPartyUIStats()
+    return lastPartyBadgeCount, lastPartyPillCount, lastPartyDetailCount
+end
+
+function Card.SelectPartyTab(shortName)
+    if shortName == nil or shortName == "" or shortName == "You" then
+        activePartyTab = nil
+    else
+        activePartyTab = shortName
+    end
+    scrollOffset = 0
+    renderLayout()
+    return activePartyTab
+end
+
+function Card.GetActivePartyTab()
+    return activePartyTab
+end
+
+function Card.GetPartyTabStats()
+    return lastPartyTabCount, lastPartyStepCardCount
+end
+
+function Card.SetPartyPortraitSide(side)
+    if not ns.db then
+        return
+    end
+    ns.db.partyPortraitSide = ns.NormalizePartyPortraitSide(side)
+    renderLayout()
+end
+
+function Card.GetPartyPortraitSide()
+    return ns.NormalizePartyPortraitSide(ns.db and ns.db.partyPortraitSide)
 end
 
 -- Build frame once ----------------------------------------------------------
@@ -1336,6 +2295,16 @@ function Card.Init()
     headerLine:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, 0)
     headerLine:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, 0)
 
+    partyTabBar = CreateFrame("Frame", nil, frame)
+    partyTabBar:SetHeight(PARTY_TAB_BAR_HEIGHT)
+    partyTabBar.bg = partyTabBar:CreateTexture(nil, "BACKGROUND")
+    partyTabBar.bg:SetAllPoints()
+    partyTabBar.bg:SetColorTexture(HEADER_SOLID_BG[1], HEADER_SOLID_BG[2], HEADER_SOLID_BG[3], 0.92)
+    partyTabBar:Hide()
+
+    partyTabLine = W.Line(frame, Theme.hairline)
+    partyTabLine:Hide()
+
     body = CreateFrame("Frame", nil, frame)
     body:SetPoint("TOPLEFT", header, "BOTTOMLEFT", BODY_PAD_X, -BODY_PAD_Y)
     body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -BODY_PAD_X, BODY_PAD_Y)
@@ -1357,6 +2326,7 @@ function Card.Init()
         scrollContent:ClearAllPoints()
         scrollContent:SetPoint("TOPLEFT", scrollClip, "TOPLEFT", 0, scrollOffset)
         scrollContent:SetPoint("TOPRIGHT", scrollClip, "TOPRIGHT", 0, scrollOffset)
+        updatePartyBadgePositions()
     end)
     scrollBar:SetPoint("TOPRIGHT", body, "TOPRIGHT", 0, 0)
     scrollBar:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", 0, 0)
@@ -1368,6 +2338,9 @@ function Card.Init()
 
     upcomingDivider = W.Line(scrollContent, Theme.hairline)
     upcomingDivider:Hide()
+
+    partyGuideSubText = W.Text(scrollContent, math.max(8, bodyFontSize() - 2), Theme.dim)
+    partyGuideSubText:Hide()
 
     emptyText = W.Text(body, 11, Theme.muted, "CENTER")
     emptyText:SetWordWrap(true)
@@ -1390,10 +2363,14 @@ function Card.Init()
         scrollOffset = 0
         Card.Refresh()
     end)
+    Killer.On("party", function()
+        Card.Refresh()
+    end)
 
     applyChromeLayout()
     applyPosition()
     applyBackgroundAlpha()
+    applyFontSizes()
     registerWithEllesmere()
     renderLayout()
 

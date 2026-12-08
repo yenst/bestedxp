@@ -115,11 +115,12 @@ function ns.PrintDebug()
 end
 
 local function printHelp()
-    ns.Print("Commands: /bxp bench | perf | debug | settings | guides | next | prev | skip | min | show | hide | lock | reset")
+    ns.Print("Commands: /bxp bench | perf | debug | settings | guides | party [minimal|tabs] | testparty | next | prev | skip | min | show | hide | lock | reset")
 end
 
 local function handleSlash(msg)
-    local cmd = string.lower((msg or ""):match("^%s*(%S*)") or "")
+    local cmd, arg = string.lower(msg or ""):match("^%s*(%S*)%s*(%S*)")
+    cmd = cmd or ""
     if cmd == "" or cmd == "help" then
         ns.PrintPerf()
         printHelp()
@@ -127,6 +128,21 @@ local function handleSlash(msg)
         SettingsUI.Toggle()
     elseif cmd == "guides" or cmd == "guide" then
         Card.ToggleGuidePicker()
+    elseif cmd == "party" then
+        local nextMode
+        if arg == "minimal" or arg == "tabs" then
+            nextMode = arg
+        else
+            nextMode = (ns.db.partyMode == "tabs") and "minimal" or "tabs"
+        end
+        ns.db.partyMode = nextMode
+        Card.Refresh()
+        SettingsUI.Refresh()
+        ns.Print("Party mode set to: " .. (nextMode == "tabs" and "Tabbed" or "Minimalist Portraits"))
+    elseif cmd == "testparty" or cmd == "debugparty" then
+        local active = Killer.ToggleDebugParty()
+        SettingsUI.Refresh()
+        ns.Print(active and "Debug party preview enabled (3 mock teammates)." or "Debug party preview disabled.")
     elseif cmd == "bench" or cmd == "benchmark" then
         ns.PrintBench()
     elseif cmd == "debug" then
@@ -210,6 +226,9 @@ events:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 events:RegisterEvent("BAG_UPDATE_COOLDOWN")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
+events:RegisterEvent("GROUP_ROSTER_UPDATE")
+events:RegisterEvent("GROUP_LEFT")
+events:RegisterEvent("UNIT_PORTRAIT_UPDATE")
 
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "PLAYER_LOGIN" then
@@ -244,5 +263,11 @@ events:SetScript("OnEvent", function(_, event, arg1)
         Card.SetCombatHidden(false)
         Card.OnCombatEnd()
         Items.OnCombatEnd()
+    elseif event == "GROUP_ROSTER_UPDATE" or event == "GROUP_LEFT" then
+        Killer.PrunePartyMembers()
+    elseif event == "UNIT_PORTRAIT_UPDATE" then
+        if type(arg1) == "string" and arg1:sub(1, 5) == "party" and Killer.HasPartyMembers() then
+            Killer.RequestRefresh(false, false, false, false, true)
+        end
     end
 end)

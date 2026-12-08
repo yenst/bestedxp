@@ -20,7 +20,13 @@ check(db.arrowScale == ns.ARROW_MAX_SCALE, "arrowScale clamped to max")
 check(db.killModules.targeting == true, "default nested killModules preserved")
 check(db.killModules.tips == false, "user nested killModules override preserved")
 check(db.killModules.width == nil and db.killModules.maxHeight == nil, "ApplyDefaults does not pollute killModules with top-level clamps")
-check(db.showUpcoming == true and db.showItems == true and db.showArrow == true, "default toggles set")
+check(db.showUpcoming == true and db.showItems == true and db.showArrow == true and db.showPartySteps == true, "default toggles set")
+check(db.partyMode == "minimal" and db.partyPortraitSide == "left", "party mode & portrait side defaults set")
+check(ns.NormalizePartyMode("tabs") == "tabs" and ns.NormalizePartyMode("minimal") == "minimal" and ns.NormalizePartyMode("bogus") == "minimal", "NormalizePartyMode validates mode")
+check(ns.NormalizePartyPortraitSide("right") == "right" and ns.NormalizePartyPortraitSide("left") == "left" and ns.NormalizePartyPortraitSide("top") == "left", "NormalizePartyPortraitSide validates side")
+local dbTabs = ns.ApplyDefaults({ partyMode = "tabs", partyPortraitSide = "right", fontSize = 99 })
+check(dbTabs.partyMode == "tabs" and dbTabs.partyPortraitSide == "right", "partyMode & partyPortraitSide preserved")
+check(db.fontSize == ns.FONT_DEFAULT_SIZE and dbTabs.fontSize == ns.FONT_MAX_SIZE, "fontSize defaults and clamps cleanly")
 check(db.expandUpwards == false, "expandUpwards defaults to false")
 
 -- 2. FormatRXPText token replacement, inline NPC ID stripping, and caching
@@ -131,5 +137,61 @@ check(p == "BOTTOM" and rp == "CENTER" and x == 500 and y == -110 and changed ==
 local bp, brp, bx, by = ns.NormalizeBottomAnchor("TOPRIGHT", "TOPRIGHT", -32, -160, 300)
 local tp, trp, tx, ty = ns.NormalizeTopAnchor(bp, brp, bx, by, 300)
 check(tp == "TOPRIGHT" and trp == "TOPRIGHT" and tx == -32 and ty == -160, "TOP -> BOTTOM -> TOP round-trip preserves exact position")
+
+-- 10. Party step helpers: PartyPrimaryStep, FormatPartyStepText, IsPartyMemberSameGuide, ClassifyPartyMembers
+local pSteps = {
+    { index = 12, sticky = true, title = "Sticky Grind", text = "Kill |cRXP_ENEMY_Defias::99|r (4/8)" },
+    { index = 14, sticky = false, title = "Westfall", text = "  Loot |cRXP_LOOT_Bandana|r (5/8)\n  Talk to |cRXP_FRIENDLY_Gryan|r" },
+    { index = 15, hidewindow = true, text = "hidden" },
+}
+local pIdx, pTitle = ns.PartyPrimaryStep(pSteps)
+check(pIdx == 14 and pTitle == "Westfall", "PartyPrimaryStep picks highest non-sticky visible step")
+
+local stickyOnlyIdx = ns.PartyPrimaryStep({ { index = 8, sticky = true }, { index = 11, sticky = true } })
+check(stickyOnlyIdx == 11, "PartyPrimaryStep falls back to highest sticky step when no non-sticky step exists")
+
+local formattedSingle = ns.FormatPartyStepText({ pSteps[2] })
+check(formattedSingle == "Loot |cFF38D4E8Bandana|r (5/8)\nTalk to |cFF3EE07AGryan|r", "FormatPartyStepText cleans tokens and whitespace for single step")
+local formattedMulti = ns.FormatPartyStepText(pSteps)
+check(formattedMulti:find("Sticky Grind", 1, true) ~= nil and formattedMulti:find("Westfall", 1, true) ~= nil and not formattedMulti:find("hidden", 1, true),
+    "FormatPartyStepText includes headers for multi-step payload and omits hidewindow steps")
+
+local testGuide = {
+    name = "10-14 Westfall",
+    steps = {
+        { index = 1, title = "A" },
+        { index = 2, title = "B" },
+        { index = 3, title = "C" },
+        { index = 4, title = "D" },
+        { index = 5, title = "E" },
+        { index = 6, title = "F" },
+        { index = 7, title = "G" },
+        { index = 8, title = "H" },
+        { index = 9, title = "I" },
+    },
+}
+check(ns.IsPartyMemberSameGuide({ guideName = "10-14 Westfall", primaryStep = 5 }, testGuide) == true, "Same guideName matches")
+check(ns.IsPartyMemberSameGuide({ guideName = "1-6 Elwynn", primaryStep = 5 }, testGuide) == false, "Different guideName rejected")
+check(ns.IsPartyMemberSameGuide({ primaryStep = 5, primaryTitle = "E" }, testGuide) == true, "Missing guideName matches when step title agrees")
+check(ns.IsPartyMemberSameGuide({ primaryStep = 5, primaryTitle = "Unrelated Step" }, testGuide) == false, "Missing guideName rejected on conflicting step title")
+check(ns.IsPartyMemberSameGuide({ primaryStep = 99 }, testGuide) == false, "Out-of-range step rejected")
+
+local topOut, sameOut, byStepOut, activeNamesOut = {}, {}, {}, {}
+local topCnt, sameCnt = ns.PartitionPartyMembers({
+    { shortName = "OnCur", guideName = "10-14 Westfall", primaryStep = 5 },
+    { shortName = "Behind", guideName = "10-14 Westfall", primaryStep = 2 },
+    { shortName = "FarAhead", guideName = "10-14 Westfall", primaryStep = 9 },
+    { shortName = "Other", guideName = "1-6 Elwynn", primaryStep = 5 },
+}, 4, testGuide, 5, 5, topOut, sameOut, byStepOut, activeNamesOut)
+check(topCnt == 2 and sameCnt == 2, "PartitionPartyMembers splits top off-card vs same-guide candidates")
+check(byStepOut[5] and #byStepOut[5] == 1 and byStepOut[5][1].shortName == "OnCur", "Same-guide current step bucketed under step 5")
+check(byStepOut[9] and #byStepOut[9] == 1 and byStepOut[9][1].shortName == "FarAhead", "Same-guide ahead step bucketed under step 9")
+check(topOut[1].statusText == "Step 2 (-3)" and topOut[2].statusText == "Step 5 (Other)",
+    "Top off-card status strings formatted cleanly")
+check(ns.PartyOffCardStatus({ primaryStep = 9 }, 5, true) == "Step 9 (+4)", "PartyOffCardStatus formats positive step delta")
+check(ns.FormatMultilineRXPText("  Line 1  \n\n  |cRXP_ENEMY_Mob::12|r  ") == "Line 1\n|cFFFF6B57Mob|r",
+    "FormatMultilineRXPText drops blank lines and cleans tokens")
+check(activeNamesOut.OnCur and activeNamesOut.Behind and activeNamesOut.FarAhead and activeNamesOut.Other,
+    "PartitionPartyMembers populates activeNames set")
 
 print(string.format("unit tests OK (%d assertions)", passed))

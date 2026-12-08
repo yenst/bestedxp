@@ -248,15 +248,34 @@ function W.Button(parent, label, width, height, onClick)
     btn.label = W.Text(btn, 11, Theme.text, "CENTER")
     btn.label:SetPoint("CENTER")
     btn.label:SetText(label or "")
+    btn._selected = false
+    btn._unselectedText = Theme.text
+
+    local function syncRestState(self)
+        if self._selected then
+            self.bg:SetColorTexture(unpack(Theme.bgHover))
+            self.border:SetColor(Theme.accent)
+            self.label:SetTextColor(unpack(Theme.accent))
+        else
+            self.bg:SetColorTexture(unpack(Theme.bgRaised))
+            self.border:SetColor(Theme.borderControl)
+            self.label:SetTextColor(unpack(self._unselectedText or Theme.text))
+        end
+    end
+
+    function btn:SetSelected(active, unselectedTextColor)
+        self._selected = active == true
+        if unselectedTextColor then
+            self._unselectedText = unselectedTextColor
+        end
+        syncRestState(self)
+    end
 
     btn:SetScript("OnEnter", function(self)
         self.bg:SetColorTexture(unpack(Theme.bgHover))
         self.border:SetColor(Theme.accent)
     end)
-    btn:SetScript("OnLeave", function(self)
-        self.bg:SetColorTexture(unpack(Theme.bgRaised))
-        self.border:SetColor(Theme.borderControl)
-    end)
+    btn:SetScript("OnLeave", syncRestState)
     if onClick then
         btn:SetScript("OnClick", onClick)
     end
@@ -631,6 +650,55 @@ end
 
 function W.CropIcon(tex)
     tex:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+end
+
+local CLASS_ICON_TEXTURE = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+
+function W.ClassColor(classToken)
+    local colors = _G.RAID_CLASS_COLORS
+    local c = classToken and colors and colors[classToken]
+    if c and type(c.r) == "number" then
+        return c.r, c.g, c.b
+    end
+    return Theme.accent[1], Theme.accent[2], Theme.accent[3]
+end
+
+-- Applies a live 2D unit portrait when in range, falling back cleanly to the
+-- class icon or a class-colored initial letter when out of range/unknown.
+function W.ApplyUnitPortrait(iconTex, initialFs, member)
+    local r, g, b = W.ClassColor(member and member.class)
+    local unit = member and member.unit
+    local usedPortrait = false
+    if unit and type(_G.SetPortraitTexture) == "function"
+        and (not _G.UnitExists or _G.UnitExists(unit))
+        and (not _G.UnitIsVisible or _G.UnitIsVisible(unit))
+    then
+        local ok = pcall(_G.SetPortraitTexture, iconTex, unit)
+        if ok then
+            iconTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            iconTex:Show()
+            if initialFs then initialFs:Hide() end
+            usedPortrait = true
+        end
+    end
+    if not usedPortrait then
+        local coords = member and member.class and _G.CLASS_ICON_TCOORDS and _G.CLASS_ICON_TCOORDS[member.class]
+        if coords then
+            iconTex:SetTexture(CLASS_ICON_TEXTURE)
+            iconTex:SetTexCoord(coords[1] + 0.02, coords[2] - 0.02, coords[3] + 0.02, coords[4] - 0.02)
+            iconTex:Show()
+            if initialFs then initialFs:Hide() end
+        else
+            iconTex:Hide()
+            if initialFs then
+                local ch = member and member.shortName and member.shortName:sub(1, 1):upper() or "?"
+                initialFs:SetText(ch)
+                initialFs:SetTextColor(r, g, b, 1)
+                initialFs:Show()
+            end
+        end
+    end
+    return r, g, b
 end
 
 -- Builds a clean flat window shell with header bar, title, close button, and drag-move.

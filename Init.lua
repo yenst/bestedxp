@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.ADDON = ADDON
 ns.TITLE = "BestedXP"
-ns.VERSION = "0.1.4"
+ns.VERSION = "0.2.0"
 
 ns.CARD_MIN_WIDTH = 220
 ns.CARD_MAX_WIDTH = 520
@@ -20,6 +20,10 @@ ns.ARROW_MAX_SCALE = 1.8
 ns.ARROW_DEFAULT_SCALE = 1.0
 ns.ARROW_TICK_INTERVAL = 0.04 -- 25 Hz
 
+ns.FONT_MIN_SIZE = 9
+ns.FONT_MAX_SIZE = 18
+ns.FONT_DEFAULT_SIZE = 11
+
 ns.DEFAULTS = {
     enabled = true,
     locked = false,
@@ -31,11 +35,15 @@ ns.DEFAULTS = {
     upcomingCount = 6,
     showItems = true,
     showArrow = true,
+    showPartySteps = true,
+    partyMode = "minimal",
+    partyPortraitSide = "left",
     progressBar = true,
     stepSound = false,
     replaceQuestTracker = false,
     width = ns.CARD_DEFAULT_WIDTH,
     maxHeight = ns.CARD_DEFAULT_MAX_HEIGHT,
+    fontSize = ns.FONT_DEFAULT_SIZE,
     bgAlpha = 0.96,
     itemSize = ns.ITEM_DEFAULT_SIZE,
     arrowScale = ns.ARROW_DEFAULT_SCALE,
@@ -101,6 +109,20 @@ local function mergeDefaults(dst, defaults)
     end
 end
 
+function ns.NormalizePartyMode(mode)
+    if mode == "tabs" then
+        return "tabs"
+    end
+    return "minimal"
+end
+
+function ns.NormalizePartyPortraitSide(side)
+    if side == "right" then
+        return "right"
+    end
+    return "left"
+end
+
 function ns.ApplyDefaults(dst, defaults)
     defaults = defaults or ns.DEFAULTS
     mergeDefaults(dst, defaults)
@@ -114,6 +136,9 @@ function ns.ApplyDefaults(dst, defaults)
     end
     dst.width = clamp(tonumber(dst.width) or ns.CARD_DEFAULT_WIDTH, ns.CARD_MIN_WIDTH, ns.CARD_MAX_WIDTH)
     dst.maxHeight = clamp(tonumber(dst.maxHeight) or ns.CARD_DEFAULT_MAX_HEIGHT, ns.CARD_MIN_HEIGHT, ns.CARD_MAX_HEIGHT)
+    dst.partyMode = ns.NormalizePartyMode(dst.partyMode)
+    dst.partyPortraitSide = ns.NormalizePartyPortraitSide(dst.partyPortraitSide)
+    dst.fontSize = clamp(math.floor((tonumber(dst.fontSize) or ns.FONT_DEFAULT_SIZE) + 0.5), ns.FONT_MIN_SIZE, ns.FONT_MAX_SIZE)
     dst.bgAlpha = clamp(tonumber(dst.bgAlpha) or 0.96, 0, 1)
     dst.itemSize = clamp(tonumber(dst.itemSize) or ns.ITEM_DEFAULT_SIZE, ns.ITEM_MIN_SIZE, ns.ITEM_MAX_SIZE)
     dst.arrowScale = clamp(tonumber(dst.arrowScale) or ns.ARROW_DEFAULT_SCALE, ns.ARROW_MIN_SCALE, ns.ARROW_MAX_SCALE)
@@ -382,6 +407,190 @@ function ns.NormalizeBottomAnchor(point, relPoint, x, y, height)
     end
     local h = tonumber(height) or 0
     return info.point, nrp, nx, math.floor(ny + (h * info.factor) + 0.5), true
+end
+
+-- Extracts the primary (current non-sticky) step index & title from a decoded
+-- RXP V2 party activeSteps payload.
+function ns.PartyPrimaryStep(steps)
+    if type(steps) ~= "table" or #steps == 0 then
+        return nil, nil
+    end
+    local bestNonSticky, bestNonStickyIdx = nil, -1
+    local bestAny, bestAnyIdx = nil, -1
+    for i = 1, #steps do
+        local st = steps[i]
+        if type(st) == "table" and not st.hidewindow and not st.hidetip then
+            local idx = tonumber(st.index)
+            if idx then
+                if idx >= bestAnyIdx then
+                    bestAnyIdx = idx
+                    bestAny = st
+                end
+                if not st.sticky and idx >= bestNonStickyIdx then
+                    bestNonStickyIdx = idx
+                    bestNonSticky = st
+                end
+            elseif not bestAny then
+                bestAny = st
+            end
+        end
+    end
+    local chosen = bestNonSticky or bestAny
+    if not chosen then
+        return nil, nil
+    end
+    return tonumber(chosen.index), type(chosen.title) == "string" and chosen.title ~= "" and chosen.title or nil
+end
+
+-- Formats a newline-delimited RXP text string, cleaning tokens/NPC IDs and
+-- dropping blank lines.
+function ns.FormatMultilineRXPText(raw, replaceNpcIdsFn)
+    if type(raw) ~= "string" or raw == "" then
+        return ""
+    end
+    local lines = {}
+    for line in (raw .. "\n"):gmatch("(.-)\n") do
+        local cleaned = ns.FormatRXPText(line, replaceNpcIdsFn)
+        if cleaned ~= "" then
+            lines[#lines + 1] = cleaned
+        end
+    end
+    return table.concat(lines, "\n")
+end
+
+-- Formats a teammate's decoded active steps into a clean read-only text block.
+function ns.FormatPartyStepText(steps, replaceNpcIdsFn)
+    if type(steps) ~= "table" or #steps == 0 then
+        return ""
+    end
+    local blocks = {}
+    local visibleCount = 0
+    for i = 1, #steps do
+        local st = steps[i]
+        if type(st) == "table" and not st.hidewindow and not st.hidetip then
+            visibleCount = visibleCount + 1
+        end
+    end
+    for i = 1, #steps do
+        local st = steps[i]
+        if type(st) == "table" and not st.hidewindow and not st.hidetip then
+            local body = ns.FormatMultilineRXPText(st.text, replaceNpcIdsFn)
+            if visibleCount > 1 then
+                local hdr = (type(st.title) == "string" and st.title ~= "" and ns.FormatRXPText(st.title, replaceNpcIdsFn))
+                    or (st.index and ("Step " .. tostring(st.index)))
+                    or nil
+                if hdr and body ~= "" then
+                    blocks[#blocks + 1] = "|cff8899aa" .. hdr .. "|r\n" .. body
+                elseif body ~= "" then
+                    blocks[#blocks + 1] = body
+                elseif hdr then
+                    blocks[#blocks + 1] = "|cff8899aa" .. hdr .. "|r"
+                end
+            elseif body ~= "" then
+                blocks[#blocks + 1] = body
+            end
+        end
+    end
+    return table.concat(blocks, "\n\n")
+end
+
+-- Determines whether a party member appears to be on the same guide as the player.
+function ns.IsPartyMemberSameGuide(member, currentGuide)
+    if not (member and currentGuide) then
+        return false
+    end
+    local myName = currentGuide.name
+    if type(member.guideName) == "string" and member.guideName ~= "" and type(myName) == "string" and myName ~= "" then
+        return member.guideName == myName
+    end
+    local idx = member.primaryStep
+    local steps = currentGuide.steps
+    if type(idx) ~= "number" or type(steps) ~= "table" or idx < 1 or idx > #steps then
+        return false
+    end
+    local localStep = steps[idx]
+    if not localStep then
+        return false
+    end
+    if type(member.primaryTitle) == "string" and member.primaryTitle ~= ""
+        and type(localStep.title) == "string" and localStep.title ~= ""
+        and member.primaryTitle ~= localStep.title
+    then
+        return false
+    end
+    return true
+end
+
+-- Formats a compact status badge string for an off-card teammate pill.
+function ns.PartyOffCardStatus(member, currentStep, sameGuide)
+    local stepIdx = member and member.primaryStep
+    if not sameGuide then
+        return stepIdx and ("Step " .. tostring(stepIdx) .. " (Other)") or "Other guide"
+    end
+    if not stepIdx then
+        return "In party"
+    end
+    local delta = stepIdx - (tonumber(currentStep) or 1)
+    if delta < 0 then
+        return string.format("Step %d (%d)", stepIdx, delta)
+    elseif delta > 0 then
+        return string.format("Step %d (+%d)", stepIdx, delta)
+    end
+    return string.format("Step %d", stepIdx)
+end
+
+-- Partitions party members into top off-card pills (behind minActiveIdx or on
+-- another guide) vs same-guide candidates bucketed by primaryStep. Reuses
+-- caller-provided scratch tables to avoid steady-state allocations.
+function ns.PartitionPartyMembers(members, memberCount, currentGuide, currentStep, minActiveIdx, outTop, outSame, outByStep, outActiveNames)
+    outTop = outTop or {}
+    outSame = outSame or {}
+    outByStep = outByStep or {}
+    for k, list in pairs(outByStep) do
+        for i = 1, #list do list[i] = nil end
+        outByStep[k] = nil
+    end
+    if outActiveNames then
+        for k in pairs(outActiveNames) do outActiveNames[k] = nil end
+    end
+    local topCount, sameCount = 0, 0
+    local n = memberCount or (type(members) == "table" and #members or 0)
+    local cur = tonumber(currentStep) or 1
+    local minIdx = tonumber(minActiveIdx) or cur
+
+    for i = 1, n do
+        local m = members[i]
+        if m then
+            if outActiveNames and m.shortName then
+                outActiveNames[m.shortName] = true
+            end
+            local same = ns.IsPartyMemberSameGuide(m, currentGuide)
+            local stepIdx = m.primaryStep
+            if (not same) or (not stepIdx) or (stepIdx < minIdx) then
+                topCount = topCount + 1
+                local slot = outTop[topCount]
+                if not slot then
+                    slot = {}
+                    outTop[topCount] = slot
+                end
+                slot.member = m
+                slot.sameGuide = same
+                slot.statusText = ns.PartyOffCardStatus(m, cur, same)
+            else
+                sameCount = sameCount + 1
+                outSame[sameCount] = m
+                local bucket = outByStep[stepIdx]
+                if not bucket then
+                    bucket = {}
+                    outByStep[stepIdx] = bucket
+                end
+                bucket[#bucket + 1] = m
+            end
+        end
+    end
+    for i = topCount + 1, #outTop do outTop[i] = nil end
+    for i = sameCount + 1, #outSame do outSame[i] = nil end
+    return topCount, sameCount
 end
 
 function ns.Print(msg)
