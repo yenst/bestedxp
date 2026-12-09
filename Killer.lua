@@ -1096,7 +1096,7 @@ function Killer.OnPartyStepPayload(payload, sender, rawEncoded)
         return false
     end
 
-    local primaryStep, primaryTitle = ns.PartyPrimaryStep(steps)
+    local primaryStep, primaryTitle, primaryStepId = ns.PartyPrimaryStep(steps)
     local unit, unitClass = findPartyUnit(sender)
     local meta = announcedMeta[shortName]
     local rxpPlayer = rxp and rxp.comms and rxp.comms.players and (rxp.comms.players[sender] or rxp.comms.players[shortName])
@@ -1111,6 +1111,7 @@ function Killer.OnPartyStepPayload(payload, sender, rawEncoded)
     entry.steps = steps
     entry.primaryStep = primaryStep
     entry.primaryTitle = primaryTitle
+    entry.primaryStepId = primaryStepId
     entry.unit = unit or entry.unit
     entry.class = unitClass or (meta and meta.class) or (rxpPlayer and rxpPlayer.class) or entry.class
     entry.guideName = (meta and meta.guideName) or entry.guideName
@@ -1231,6 +1232,7 @@ local function buildDebugPartyMembers()
     m1.guideName = guideName
     m1.primaryStep = cur
     m1.primaryTitle = activeStepObj and activeStepObj.title or nil
+    m1.primaryStepId = activeStepObj and activeStepObj.stepId or nil
     m1.steps = {
         {
             index = math.max(1, cur - 1),
@@ -1240,6 +1242,7 @@ local function buildDebugPartyMembers()
         },
         {
             index = cur,
+            stepId = activeStepObj and activeStepObj.stepId or nil,
             sticky = false,
             title = curTitle,
             text = curText,
@@ -1259,9 +1262,11 @@ local function buildDebugPartyMembers()
     m2.guideName = guideName
     m2.primaryStep = aheadStep
     m2.primaryTitle = aheadObj and aheadObj.title or nil
+    m2.primaryStepId = aheadObj and aheadObj.stepId or nil
     m2.steps = {
         {
             index = aheadStep,
+            stepId = aheadObj and aheadObj.stepId or nil,
             sticky = false,
             title = aheadTitle,
             text = aheadText,
@@ -1281,9 +1286,11 @@ local function buildDebugPartyMembers()
     m3.guideName = offSameGuide and guideName or "Other Guide"
     m3.primaryStep = offStep
     m3.primaryTitle = offObj and offObj.title or nil
+    m3.primaryStepId = offSameGuide and offObj and offObj.stepId or nil
     m3.steps = {
         {
             index = offStep,
+            stepId = offSameGuide and offObj and offObj.stepId or nil,
             sticky = false,
             title = offTitle,
             text = offText,

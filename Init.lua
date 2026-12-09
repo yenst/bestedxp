@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.ADDON = ADDON
 ns.TITLE = "BestedXP"
-ns.VERSION = "0.2.0"
+ns.VERSION = "0.2.1"
 
 ns.CARD_MIN_WIDTH = 220
 ns.CARD_MAX_WIDTH = 520
@@ -24,6 +24,10 @@ ns.FONT_MIN_SIZE = 9
 ns.FONT_MAX_SIZE = 18
 ns.FONT_DEFAULT_SIZE = 11
 
+ns.PARTY_SIDE_MIN_WIDTH = 180
+ns.PARTY_SIDE_MAX_WIDTH = 420
+ns.PARTY_SIDE_DEFAULT_WIDTH = 228
+
 ns.DEFAULTS = {
     enabled = true,
     locked = false,
@@ -43,6 +47,7 @@ ns.DEFAULTS = {
     replaceQuestTracker = false,
     width = ns.CARD_DEFAULT_WIDTH,
     maxHeight = ns.CARD_DEFAULT_MAX_HEIGHT,
+    partySideWidth = ns.PARTY_SIDE_DEFAULT_WIDTH,
     fontSize = ns.FONT_DEFAULT_SIZE,
     bgAlpha = 0.96,
     itemSize = ns.ITEM_DEFAULT_SIZE,
@@ -136,6 +141,7 @@ function ns.ApplyDefaults(dst, defaults)
     end
     dst.width = clamp(tonumber(dst.width) or ns.CARD_DEFAULT_WIDTH, ns.CARD_MIN_WIDTH, ns.CARD_MAX_WIDTH)
     dst.maxHeight = clamp(tonumber(dst.maxHeight) or ns.CARD_DEFAULT_MAX_HEIGHT, ns.CARD_MIN_HEIGHT, ns.CARD_MAX_HEIGHT)
+    dst.partySideWidth = clamp(tonumber(dst.partySideWidth) or ns.PARTY_SIDE_DEFAULT_WIDTH, ns.PARTY_SIDE_MIN_WIDTH, ns.PARTY_SIDE_MAX_WIDTH)
     dst.partyMode = ns.NormalizePartyMode(dst.partyMode)
     dst.partyPortraitSide = ns.NormalizePartyPortraitSide(dst.partyPortraitSide)
     dst.fontSize = clamp(math.floor((tonumber(dst.fontSize) or ns.FONT_DEFAULT_SIZE) + 0.5), ns.FONT_MIN_SIZE, ns.FONT_MAX_SIZE)
@@ -409,11 +415,11 @@ function ns.NormalizeBottomAnchor(point, relPoint, x, y, height)
     return info.point, nrp, nx, math.floor(ny + (h * info.factor) + 0.5), true
 end
 
--- Extracts the primary (current non-sticky) step index & title from a decoded
--- RXP V2 party activeSteps payload.
+-- Extracts the primary (current non-sticky) step index, title, and
+-- class-independent stepId from a decoded RXP V2 party activeSteps payload.
 function ns.PartyPrimaryStep(steps)
     if type(steps) ~= "table" or #steps == 0 then
-        return nil, nil
+        return nil, nil, nil
     end
     local bestNonSticky, bestNonStickyIdx = nil, -1
     local bestAny, bestAnyIdx = nil, -1
@@ -437,9 +443,11 @@ function ns.PartyPrimaryStep(steps)
     end
     local chosen = bestNonSticky or bestAny
     if not chosen then
-        return nil, nil
+        return nil, nil, nil
     end
-    return tonumber(chosen.index), type(chosen.title) == "string" and chosen.title ~= "" and chosen.title or nil
+    local title = type(chosen.title) == "string" and chosen.title ~= "" and chosen.title or nil
+    local stepId = (type(chosen.stepId) == "number" or type(chosen.stepId) == "string") and chosen.stepId or nil
+    return tonumber(chosen.index), title, stepId
 end
 
 -- Formats a newline-delimited RXP text string, cleaning tokens/NPC IDs and
@@ -521,9 +529,74 @@ function ns.IsPartyMemberSameGuide(member, currentGuide)
     return true
 end
 
+-- Resolves a party member's step into the player's local guide step index.
+-- Uses RXP's class-independent `stepId` (`linenumber + guide.guideId`) first so
+-- two classes with different step numbering (e.g. Druid step 77 vs Priest step
+-- 80) map to the exact same step, with nearest-stepId interpolation when a
+-- teammate is momentarily on a class-only step filtered out of the player's log.
+function ns.ResolvePartyStepIndex(member, currentGuide)
+    if not (member and currentGuide) then
+        return nil, false
+    end
+    local myName = currentGuide.name
+    local hasGuideNames = type(member.guideName) == "string" and member.guideName ~= ""
+        and type(myName) == "string" and myName ~= ""
+    if hasGuideNames and member.guideName ~= myName then
+        return nil, false
+    end
+
+    local steps = currentGuide.steps
+    local stepId = member.primaryStepId
+    if stepId ~= nil then
+        -- 1. Fast O(1) lookup via RXP's guide.stepIds map
+        if type(currentGuide.stepIds) == "table" then
+            local mapped = currentGuide.stepIds[stepId]
+            if type(mapped) == "number" and mapped >= 1 then
+                return mapped, true
+            end
+        end
+        -- 2. Scan guide.steps for exact stepId match (or nearest numeric stepId
+        --    when teammate is on a class-only step between two shared steps)
+        if type(steps) == "table" and #steps > 0 then
+            local firstId, lastId = nil, nil
+            local nearestIdx, nearestDist = nil, nil
+            local isNum = type(stepId) == "number"
+            for i = 1, #steps do
+                local st = steps[i]
+                local sid = st and st.stepId
+                if sid == stepId then
+                    return i, true
+                end
+                if isNum and type(sid) == "number" then
+                    if not firstId or sid < firstId then firstId = sid end
+                    if not lastId or sid > lastId then lastId = sid end
+                    local dist = math.abs(sid - stepId)
+                    if not nearestDist or dist < nearestDist then
+                        nearestDist = dist
+                        nearestIdx = i
+                    end
+                end
+            end
+            if nearestIdx and firstId and lastId then
+                local withinGuideSpan = stepId >= firstId and stepId <= lastId
+                local sameNamed = hasGuideNames and member.guideName == myName
+                if withinGuideSpan or (sameNamed and nearestDist <= 500) then
+                    return nearestIdx, true
+                end
+            end
+        end
+    end
+
+    -- 3. Fallback to raw step.index when stepId isn't available
+    if ns.IsPartyMemberSameGuide(member, currentGuide) and type(member.primaryStep) == "number" then
+        return member.primaryStep, true
+    end
+    return nil, false
+end
+
 -- Formats a compact status badge string for an off-card teammate pill.
-function ns.PartyOffCardStatus(member, currentStep, sameGuide)
-    local stepIdx = member and member.primaryStep
+function ns.PartyOffCardStatus(member, currentStep, sameGuide, resolvedStep)
+    local stepIdx = resolvedStep or (member and member.primaryStep)
     if not sameGuide then
         return stepIdx and ("Step " .. tostring(stepIdx) .. " (Other)") or "Other guide"
     end
@@ -540,8 +613,8 @@ function ns.PartyOffCardStatus(member, currentStep, sameGuide)
 end
 
 -- Partitions party members into top off-card pills (behind minActiveIdx or on
--- another guide) vs same-guide candidates bucketed by primaryStep. Reuses
--- caller-provided scratch tables to avoid steady-state allocations.
+-- another guide) vs same-guide candidates bucketed by resolved local step index.
+-- Reuses caller-provided scratch tables to avoid steady-state allocations.
 function ns.PartitionPartyMembers(members, memberCount, currentGuide, currentStep, minActiveIdx, outTop, outSame, outByStep, outActiveNames)
     outTop = outTop or {}
     outSame = outSame or {}
@@ -564,9 +637,9 @@ function ns.PartitionPartyMembers(members, memberCount, currentGuide, currentSte
             if outActiveNames and m.shortName then
                 outActiveNames[m.shortName] = true
             end
-            local same = ns.IsPartyMemberSameGuide(m, currentGuide)
-            local stepIdx = m.primaryStep
-            if (not same) or (not stepIdx) or (stepIdx < minIdx) then
+            local localIdx, same = ns.ResolvePartyStepIndex(m, currentGuide)
+            m.resolvedStep = localIdx
+            if (not same) or (not localIdx) or (localIdx < minIdx) then
                 topCount = topCount + 1
                 local slot = outTop[topCount]
                 if not slot then
@@ -575,14 +648,14 @@ function ns.PartitionPartyMembers(members, memberCount, currentGuide, currentSte
                 end
                 slot.member = m
                 slot.sameGuide = same
-                slot.statusText = ns.PartyOffCardStatus(m, cur, same)
+                slot.statusText = ns.PartyOffCardStatus(m, cur, same, localIdx)
             else
                 sameCount = sameCount + 1
                 outSame[sameCount] = m
-                local bucket = outByStep[stepIdx]
+                local bucket = outByStep[localIdx]
                 if not bucket then
                     bucket = {}
-                    outByStep[stepIdx] = bucket
+                    outByStep[localIdx] = bucket
                 end
                 bucket[#bucket + 1] = m
             end

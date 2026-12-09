@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.2.1
+
+- Fixed party step-number desync across different classes (e.g. Druid Step 77 vs. Priest Step 80):
+  - Resolves teammates' positions using RestedXP's class-independent `step.stepId` (`linenumber + guide.guideId`) via `guide.stepIds`, with nearest-`stepId` interpolation when a friend is momentarily on a class-only step filtered out of your guide.
+  - Border portrait placement, off-card step deltas, tooltips, and side-pinned headers now display your mapped local step.
+- Replaced inline party expansion with a **Side-Pinned Party Pop-Out Panel** (`BestedXP_PartySide`, zero steady-state `OnUpdate`):
+  - **Minimalist mode:** Clicking any border portrait or off-card pill pins your teammate's live step log right beside your Step Card so both logs stay visible side-by-side without hiding your upcoming steps.
+  - **Tabbed mode:** Dragging or right-clicking any teammate tab pops them out into the same side-by-side panel (switching the main card back to **You**).
+  - **EllesmereUI Unlock Mode & free dragging:** Registered `BestedXP_PartySide` in Unlock Mode with live preview, custom top-anchored pop-out positioning, width resizing (`180–420 px`), and one-click snap-back docking (`<` button or Reset Position).
+
 ## v0.2.0
 
 - Added **RestedXP V2 Party Share** support directly inside the BestedXP Step Card (uncheck **Kill Communications** under **Performance** and `/reload` to activate live party sync):

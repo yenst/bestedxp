@@ -20,6 +20,9 @@ local UPCOMING_ROW_HEIGHT = 20
 local PARTY_BADGE_SIZE = 18
 local PARTY_PILL_HEIGHT = 20
 local PARTY_TAB_BAR_HEIGHT = 24
+local PARTY_SIDE_WIDTH = 228
+local PARTY_SIDE_HEADER_H = 26
+local PARTY_SIDE_GAP = 14
 local BODY_PAD_X = 8
 local BODY_PAD_Y = 6
 local SCROLL_STEP = 28
@@ -28,6 +31,8 @@ local frame
 local header, titleText, stepBadge, prevBtn, nextBtn, guideBtn, minBtn
 local headerLine, accentBar
 local partyTabBar, partyTabLine, partyGuideSubText
+local sideFrame, sideHeader, sideAccentBar, sideHeaderLine, sideIconBg, sideIcon, sideInitial, sideTitle, sideDockBtn, sideCloseBtn
+local sideBody, sideScrollClip, sideScrollContent, sideScrollBar, sidePreviewText
 local body, scrollClip, scrollContent, scrollBar, emptyText
 local guidePopup, guideSearch, guideListContent, guideListScroll
 local guideRows = {}
@@ -38,9 +43,10 @@ local elementRowPool = {}
 local upcomingRowPool = {}
 local partyBadgePool = {}
 local partyPillPool = {}
-local partyDetailPool = {}
 local partyTabPool = {}
 local partyStepCardPool = {}
+local sideMemberHdrPool = {}
+local sideStepCardPool = {}
 local orderedSteps = {}
 local expandedParty = {}
 local activePartyTab = nil
@@ -48,6 +54,10 @@ local upcomingDivider
 
 local scrollOffset = 0
 local contentHeight = 0
+local sideScrollOffset = 0
+local sideContentHeight = 0
+local lastSideCardCount = 0
+local sideUnlockActive = false
 local unlockActive = false
 local wasShownBeforeUnlock = false
 local resizing = false
@@ -189,6 +199,10 @@ local function cardMaxHeight()
     return ns.Clamp((ns.db and ns.db.maxHeight) or ns.CARD_DEFAULT_MAX_HEIGHT, ns.CARD_MIN_HEIGHT, ns.CARD_MAX_HEIGHT)
 end
 
+local function sidePanelWidth()
+    return ns.Clamp((ns.db and ns.db.partySideWidth) or ns.PARTY_SIDE_DEFAULT_WIDTH, ns.PARTY_SIDE_MIN_WIDTH, ns.PARTY_SIDE_MAX_WIDTH)
+end
+
 local function bgAlpha()
     return ns.Clamp((ns.db and tonumber(ns.db.bgAlpha)) or 0.96, 0, 1)
 end
@@ -253,19 +267,11 @@ local function applyFontSizes()
             W.SetFont(p.status, math.max(8, fs - 2))
         end
     end
-    for i = 1, #partyDetailPool do
-        local d = partyDetailPool[i]
-        if d then
-            local titleH = math.max(18, fs + 7)
-            W.SetFont(d.title, math.max(9, fs - 1))
-            W.SetFont(d.text, math.max(9, fs - 1))
-            d.text:ClearAllPoints()
-            d.text:SetPoint("TOPLEFT", 7, -titleH)
-            d.text:SetPoint("TOPRIGHT", -6, -titleH)
-        end
-    end
     if partyGuideSubText then
         W.SetFont(partyGuideSubText, math.max(8, fs - 2))
+    end
+    if sideTitle then
+        W.SetFont(sideTitle, math.max(9, fs))
     end
     for i = 1, #partyTabPool do
         local t = partyTabPool[i]
@@ -280,6 +286,24 @@ local function applyFontSizes()
             W.SetFont(sc.title, math.max(9, fs - 1))
             W.SetFont(sc.tag, math.max(8, fs - 2))
             W.SetFont(sc.text, fs)
+            sc.text:ClearAllPoints()
+            sc.text:SetPoint("TOPLEFT", 7, -(bH + 4))
+            sc.text:SetPoint("TOPRIGHT", -6, -(bH + 4))
+        end
+    end
+    for i = 1, #sideMemberHdrPool do
+        local mh = sideMemberHdrPool[i]
+        if mh and mh.label then
+            W.SetFont(mh.label, math.max(9, fs - 1))
+        end
+    end
+    for i = 1, #sideStepCardPool do
+        local sc = sideStepCardPool[i]
+        if sc then
+            sc.hdrBg:SetHeight(bH)
+            W.SetFont(sc.title, math.max(9, fs - 1))
+            W.SetFont(sc.tag, math.max(8, fs - 2))
+            W.SetFont(sc.text, math.max(9, fs - 1))
             sc.text:ClearAllPoints()
             sc.text:SetPoint("TOPLEFT", 7, -(bH + 4))
             sc.text:SetPoint("TOPRIGHT", -6, -(bH + 4))
@@ -324,10 +348,34 @@ local function applyBackgroundAlpha()
             p.bg:SetColorTexture(1, 1, 1, 0.03 * a)
         end
     end
-    for i = 1, #partyDetailPool do
-        local d = partyDetailPool[i]
-        if d and d.bg then
-            d.bg:SetColorTexture(Theme.inset[1], Theme.inset[2], Theme.inset[3], 0.85 * a)
+    if sideFrame then
+        local sbg = sideFrame.bgFrame
+        if sbg then
+            if sbg.bg and sbg.bg.SetColorTexture then
+                sbg.bg:SetColorTexture(Theme.bg[1], Theme.bg[2], Theme.bg[3], a)
+            elseif sbg.SetAlpha then
+                sbg:SetAlpha(a)
+            end
+            if sbg.border and sbg.border.SetColor then
+                sbg.border:SetColor(Theme.border[1], Theme.border[2], Theme.border[3], a > 0.02 and a or 0)
+            end
+        end
+        if sideHeader and sideHeader.bg then
+            sideHeader.bg:SetColorTexture(HEADER_SOLID_BG[1], HEADER_SOLID_BG[2], HEADER_SOLID_BG[3], HEADER_SOLID_BG[4])
+        end
+        if sideHeaderLine then
+            sideHeaderLine:SetColorTexture(Theme.hairline[1], Theme.hairline[2], Theme.hairline[3], Theme.hairline[4] or 0.08)
+        end
+    end
+    for i = 1, #sideStepCardPool do
+        local sc = sideStepCardPool[i]
+        if sc then
+            if sc.bg then
+                sc.bg:SetColorTexture(Theme.inset[1], Theme.inset[2], Theme.inset[3], 0.72 * a)
+            end
+            if sc.hdrBg then
+                sc.hdrBg:SetColorTexture(1, 1, 1, 0.035 * a)
+            end
         end
     end
     if partyTabBar and partyTabBar.bg then
@@ -726,8 +774,9 @@ local function showPartyTooltip(owner, member, replaceNpc)
     GameTooltip:SetOwner(owner, side == "right" and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
     GameTooltip:ClearLines()
     local title = member.shortName or member.name or "Party"
-    if member.primaryStep then
-        title = title .. "  ·  Step " .. tostring(member.primaryStep)
+    local dispStep = member.resolvedStep or member.primaryStep
+    if dispStep then
+        title = title .. "  ·  Step " .. tostring(dispStep)
     end
     GameTooltip:AddLine(title, r, g, b)
     if type(member.guideName) == "string" and member.guideName ~= "" then
@@ -740,7 +789,7 @@ local function showPartyTooltip(owner, member, replaceNpc)
     end
     local pinned = member.shortName and expandedParty[member.shortName] == true
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(pinned and "Click to collapse inline" or "Click to pin inline", 0.55, 0.55, 0.6)
+    GameTooltip:AddLine(pinned and "Click to unpin from side" or "Click to pin to side", 0.55, 0.55, 0.6)
     GameTooltip:Show()
 end
 
@@ -880,48 +929,20 @@ local function acquirePartyPill(idx)
     return p
 end
 
-local function acquirePartyDetail(idx)
-    local d = partyDetailPool[idx]
-    if d then
-        d:Show()
-        return d
+local function popOutPartyTab(shortName, startDragging)
+    if type(shortName) ~= "string" or shortName == "" then
+        return
     end
-    d = CreateFrame("Frame", nil, scrollContent)
-
-    d.bg = d:CreateTexture(nil, "BACKGROUND")
-    d.bg:SetAllPoints()
-    d.bg:SetColorTexture(Theme.inset[1], Theme.inset[2], Theme.inset[3], 0.85 * bgAlpha())
-
-    d.bar = d:CreateTexture(nil, "ARTWORK")
-    d.bar:SetPoint("TOPLEFT", 0, 0)
-    d.bar:SetPoint("BOTTOMLEFT", 0, 0)
-    d.bar:SetWidth(2)
-
-    d.close = W.IconButton(d, W.EUI_ICONS.close, "x", 14, 9, function(self)
-        local parent = self:GetParent()
-        if parent and parent.member then
-            expandedParty[parent.member.shortName] = nil
-            if renderLayout then
-                renderLayout()
-            end
-        end
-    end)
-    d.close:SetPoint("TOPRIGHT", -3, -2)
-
-    local fs = bodyFontSize()
-    local titleH = math.max(18, fs + 7)
-    d.title = W.Text(d, math.max(9, fs - 1), Theme.text)
-    d.title:SetPoint("TOPLEFT", 7, -3)
-    d.title:SetPoint("RIGHT", d.close, "LEFT", -4, 0)
-
-    d.text = W.Text(d, math.max(9, fs - 1), Theme.muted)
-    d.text:SetWordWrap(true)
-    d.text:SetJustifyV("TOP")
-    d.text:SetPoint("TOPLEFT", 7, -titleH)
-    d.text:SetPoint("TOPRIGHT", -6, -titleH)
-
-    partyDetailPool[idx] = d
-    return d
+    expandedParty[shortName] = true
+    if activePartyTab == shortName then
+        activePartyTab = nil
+    end
+    if renderLayout then
+        renderLayout()
+    end
+    if startDragging and sideFrame and sideFrame:IsShown() and not (ns.db and ns.db.locked) then
+        sideFrame:StartMoving()
+    end
 end
 
 local function acquirePartyTab(idx)
@@ -932,7 +953,8 @@ local function acquirePartyTab(idx)
     end
     t = CreateFrame("Button", nil, partyTabBar)
     t:SetHeight(PARTY_TAB_BAR_HEIGHT - 1)
-    t:RegisterForClicks("LeftButtonUp")
+    t:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    t:RegisterForDrag("LeftButton")
 
     t.bg = t:CreateTexture(nil, "BACKGROUND")
     t.bg:SetAllPoints()
@@ -961,13 +983,56 @@ local function acquirePartyTab(idx)
     t.label = W.Text(t, math.max(9, bodyFontSize() - 1), Theme.muted)
     t.label:SetPoint("LEFT", t.iconBg, "RIGHT", 4, 0)
 
-    t:SetScript("OnEnter", function(self) self.hover:Show() end)
-    t:SetScript("OnLeave", function(self) self.hover:Hide() end)
-    t:SetScript("OnClick", function(self)
+    t:SetScript("OnEnter", function(self)
+        self.hover:Show()
+        if self.tabKey and GameTooltip and not (GameTooltip.IsForbidden and GameTooltip:IsForbidden()) then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            local pinned = expandedParty[self.tabKey] == true
+            GameTooltip:SetText(pinned and "Click to view · Right-click to unpin side card" or "Click to view · Drag or Right-click to pop out to side", 1, 1, 1)
+            GameTooltip:Show()
+        end
+    end)
+    t:SetScript("OnLeave", function(self)
+        self.hover:Hide()
+        hidePartyTooltip(self)
+    end)
+    t:SetScript("OnClick", function(self, button)
         local target = self.tabKey
+        if button == "RightButton" and target then
+            if expandedParty[target] then
+                expandedParty[target] = nil
+            else
+                expandedParty[target] = true
+                if activePartyTab == target then
+                    activePartyTab = nil
+                end
+            end
+            renderLayout()
+            return
+        end
         if activePartyTab ~= target then
             activePartyTab = target
             scrollOffset = 0
+            renderLayout()
+        end
+    end)
+    t:SetScript("OnDragStart", function(self)
+        if self.tabKey then
+            self._poppedDrag = true
+            popOutPartyTab(self.tabKey, true)
+        end
+    end)
+    t:SetScript("OnDragStop", function(self)
+        if self._poppedDrag and sideFrame then
+            self._poppedDrag = nil
+            sideFrame:StopMovingOrSizing()
+            if sideFrame.GetPoint then
+                local p, _, rp, x, y = sideFrame:GetPoint(1)
+                if p and ns.db then
+                    local np, nrp, nx, ny = ns.NormalizeTopAnchor(p, rp, x, y, sideFrame:GetHeight())
+                    ns.db.partySidePos = { point = np, relPoint = nrp, x = nx, y = ny }
+                end
+            end
             renderLayout()
         end
     end)
@@ -1294,9 +1359,6 @@ local function hidePoolsFrom(bannerIdx, elemIdx, upIdx, badgeIdx, pillIdx, detai
     for i = pillIdx + 1, #partyPillPool do
         partyPillPool[i]:Hide()
     end
-    for i = detailIdx + 1, #partyDetailPool do
-        partyDetailPool[i]:Hide()
-    end
     for i = tabIdx + 1, #partyTabPool do
         partyTabPool[i]:Hide()
     end
@@ -1308,6 +1370,416 @@ local function hidePoolsFrom(bannerIdx, elemIdx, upIdx, badgeIdx, pillIdx, detai
     lastPartyDetailCount = detailIdx
     lastPartyTabCount = tabIdx
     lastPartyStepCardCount = pCardIdx
+end
+
+-- Side-pinned party companion panel (docked beside Step Card or dragged free)
+
+local function applySideScroll(offset)
+    if not (sideScrollClip and sideScrollBar and sideScrollContent) then
+        return
+    end
+    local viewH = sideScrollClip:GetHeight() or 1
+    local clamped = sideScrollBar:SetRange(viewH, sideContentHeight, offset)
+    sideScrollOffset = clamped
+    sideScrollContent:ClearAllPoints()
+    sideScrollContent:SetPoint("TOPLEFT", sideScrollClip, "TOPLEFT", 0, sideScrollOffset)
+    sideScrollContent:SetPoint("TOPRIGHT", sideScrollClip, "TOPRIGHT", 0, sideScrollOffset)
+end
+
+local function positionSidePanel()
+    if not (sideFrame and frame) then
+        return
+    end
+    sideFrame:ClearAllPoints()
+    local pos = ns.db and ns.db.partySidePos
+    if pos and pos.point then
+        sideFrame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
+        if sideDockBtn then sideDockBtn:Show() end
+        return
+    end
+    if sideDockBtn then sideDockBtn:Hide() end
+    local side = ns.NormalizePartyPortraitSide(ns.db and ns.db.partyPortraitSide)
+    local up = isExpandUpwards()
+    if side == "right" then
+        if up then
+            sideFrame:SetPoint("BOTTOMLEFT", frame, "BOTTOMRIGHT", PARTY_SIDE_GAP, 0)
+        else
+            sideFrame:SetPoint("TOPLEFT", frame, "TOPRIGHT", PARTY_SIDE_GAP, 0)
+        end
+    else
+        if up then
+            sideFrame:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", -PARTY_SIDE_GAP, 0)
+        else
+            sideFrame:SetPoint("TOPRIGHT", frame, "TOPLEFT", -PARTY_SIDE_GAP, 0)
+        end
+    end
+end
+
+local function ensureSidePanel()
+    if sideFrame then
+        return sideFrame
+    end
+    sideFrame = W.Panel(UIParent, Theme.bg, Theme.border)
+    sideFrame:SetFrameStrata("MEDIUM")
+    sideFrame:SetClampedToScreen(true)
+    sideFrame:SetMovable(true)
+    sideFrame:EnableMouse(true)
+    sideFrame:SetSize(sidePanelWidth(), 140)
+    sideFrame:Hide()
+
+    sideHeader = CreateFrame("Frame", nil, sideFrame)
+    sideHeader:SetHeight(PARTY_SIDE_HEADER_H)
+    sideHeader:SetPoint("TOPLEFT", 1, -1)
+    sideHeader:SetPoint("TOPRIGHT", -1, -1)
+    sideHeader.bg = sideHeader:CreateTexture(nil, "BACKGROUND")
+    sideHeader.bg:SetAllPoints()
+    sideHeader.bg:SetColorTexture(unpack(HEADER_SOLID_BG))
+    sideHeader:EnableMouse(true)
+    sideHeader:RegisterForDrag("LeftButton")
+
+    sideAccentBar = sideHeader:CreateTexture(nil, "OVERLAY")
+    sideAccentBar:SetHeight(2)
+    sideAccentBar:SetPoint("TOPLEFT", sideHeader, "TOPLEFT", 0, 0)
+    sideAccentBar:SetPoint("TOPRIGHT", sideHeader, "TOPRIGHT", 0, 0)
+    sideAccentBar:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.9)
+
+    sideHeader:SetScript("OnDragStart", function()
+        if ns.db and ns.db.locked then return end
+        sideFrame:StartMoving()
+    end)
+    sideHeader:SetScript("OnDragStop", function()
+        sideFrame:StopMovingOrSizing()
+        if sideFrame.GetPoint and ns.db then
+            local p, _, rp, x, y = sideFrame:GetPoint(1)
+            if p then
+                local np, nrp, nx, ny = ns.NormalizeTopAnchor(p, rp, x, y, sideFrame:GetHeight())
+                ns.db.partySidePos = { point = np, relPoint = nrp, x = nx, y = ny }
+            end
+        end
+        positionSidePanel()
+    end)
+
+    sideCloseBtn = W.IconButton(sideHeader, W.EUI_ICONS.close, "x", 16, 9, function()
+        for k in pairs(expandedParty) do
+            expandedParty[k] = nil
+        end
+        renderLayout()
+    end)
+    sideCloseBtn:SetPoint("RIGHT", -4, 0)
+
+    sideDockBtn = W.IconButton(sideHeader, W.EUI_ICONS.prev, "<", 16, 9, function()
+        Card.RedockSidePanel()
+    end)
+    sideDockBtn:SetPoint("RIGHT", sideCloseBtn, "LEFT", -2, 0)
+    sideDockBtn:HookScript("OnEnter", function(self)
+        if GameTooltip and not (GameTooltip.IsForbidden and GameTooltip:IsForbidden()) then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText("Dock next to Step Card", 1, 1, 1)
+            GameTooltip:Show()
+        end
+    end)
+    sideDockBtn:HookScript("OnLeave", function(self) hidePartyTooltip(self) end)
+    sideDockBtn:Hide()
+
+    sideIconBg = CreateFrame("Frame", nil, sideHeader)
+    sideIconBg:SetSize(14, 14)
+    sideIconBg:SetPoint("LEFT", 6, 0)
+    sideIcon = sideIconBg:CreateTexture(nil, "ARTWORK")
+    sideIcon:SetAllPoints()
+    sideInitial = W.Text(sideIconBg, 8, Theme.text, "CENTER")
+    sideInitial:SetPoint("CENTER", 0, 0)
+    sideInitial:Hide()
+
+    sideTitle = W.Text(sideHeader, math.max(9, bodyFontSize()), Theme.text)
+    sideTitle:SetPoint("LEFT", sideIconBg, "RIGHT", 5, 0)
+    sideTitle:SetPoint("RIGHT", sideDockBtn, "LEFT", -4, 0)
+
+    sideHeaderLine = W.Line(sideFrame, Theme.hairline)
+    sideHeaderLine:SetPoint("TOPLEFT", sideHeader, "BOTTOMLEFT", 0, 0)
+    sideHeaderLine:SetPoint("TOPRIGHT", sideHeader, "BOTTOMRIGHT", 0, 0)
+
+    sideBody = CreateFrame("Frame", nil, sideFrame)
+    sideBody:SetPoint("TOPLEFT", sideHeaderLine, "BOTTOMLEFT", 6, -5)
+    sideBody:SetPoint("BOTTOMRIGHT", sideFrame, "BOTTOMRIGHT", -6, 5)
+
+    sideScrollClip = CreateFrame("Frame", nil, sideBody)
+    sideScrollClip:SetPoint("TOPLEFT", sideBody, "TOPLEFT", 0, 0)
+    sideScrollClip:SetPoint("BOTTOMRIGHT", sideBody, "BOTTOMRIGHT", -8, 0)
+    if sideScrollClip.SetClipsChildren then
+        sideScrollClip:SetClipsChildren(true)
+    end
+
+    sideScrollContent = CreateFrame("Frame", nil, sideScrollClip)
+    sideScrollContent:SetPoint("TOPLEFT", sideScrollClip, "TOPLEFT", 0, 0)
+    sideScrollContent:SetPoint("TOPRIGHT", sideScrollClip, "TOPRIGHT", 0, 0)
+    sideScrollContent:SetHeight(1)
+
+    sideScrollBar = W.ScrollBar(sideBody, function(off)
+        sideScrollOffset = off
+        sideScrollContent:ClearAllPoints()
+        sideScrollContent:SetPoint("TOPLEFT", sideScrollClip, "TOPLEFT", 0, sideScrollOffset)
+        sideScrollContent:SetPoint("TOPRIGHT", sideScrollClip, "TOPRIGHT", 0, sideScrollOffset)
+    end)
+    sideScrollBar:SetPoint("TOPRIGHT", sideBody, "TOPRIGHT", 0, 0)
+    sideScrollBar:SetPoint("BOTTOMRIGHT", sideBody, "BOTTOMRIGHT", 0, 0)
+
+    sideBody:EnableMouseWheel(true)
+    sideBody:SetScript("OnMouseWheel", function(_, delta)
+        applySideScroll(sideScrollOffset - delta * SCROLL_STEP)
+    end)
+
+    sidePreviewText = W.Text(sideBody, 10, Theme.muted, "CENTER")
+    sidePreviewText:SetWordWrap(true)
+    sidePreviewText:SetPoint("LEFT", 8, 0)
+    sidePreviewText:SetPoint("RIGHT", -8, 0)
+    sidePreviewText:SetPoint("CENTER", 0, 0)
+    sidePreviewText:SetText("Party Pop-Out\nPinned teammates appear here.\nReset position to dock beside Step Card.")
+    sidePreviewText:Hide()
+
+    applyBackgroundAlpha()
+    return sideFrame
+end
+
+local function acquireSideMemberHdr(idx)
+    local h = sideMemberHdrPool[idx]
+    if h then
+        h:Show()
+        return h
+    end
+    h = CreateFrame("Frame", nil, sideScrollContent)
+    h:SetHeight(18)
+
+    h.iconBg = CreateFrame("Frame", nil, h)
+    h.iconBg:SetSize(13, 13)
+    h.iconBg:SetPoint("LEFT", 2, 0)
+    h.icon = h.iconBg:CreateTexture(nil, "ARTWORK")
+    h.icon:SetAllPoints()
+    h.initial = W.Text(h.iconBg, 8, Theme.text, "CENTER")
+    h.initial:SetPoint("CENTER", 0, 0)
+    h.initial:Hide()
+
+    h.close = W.IconButton(h, W.EUI_ICONS.close, "x", 14, 8, function(self)
+        local parent = self:GetParent()
+        if parent and parent.shortName then
+            expandedParty[parent.shortName] = nil
+            renderLayout()
+        end
+    end)
+    h.close:SetPoint("RIGHT", -2, 0)
+
+    h.label = W.Text(h, math.max(9, bodyFontSize() - 1), Theme.text)
+    h.label:SetPoint("LEFT", h.iconBg, "RIGHT", 5, 0)
+    h.label:SetPoint("RIGHT", h.close, "LEFT", -4, 0)
+
+    sideMemberHdrPool[idx] = h
+    return h
+end
+
+local function acquireSideStepCard(idx)
+    local sc = sideStepCardPool[idx]
+    if sc then
+        sc:Show()
+        return sc
+    end
+    sc = CreateFrame("Frame", nil, sideScrollContent)
+    local fs = bodyFontSize()
+    local bH = bannerHeight()
+
+    sc.bg = sc:CreateTexture(nil, "BACKGROUND")
+    sc.bg:SetAllPoints()
+    sc.bg:SetColorTexture(Theme.inset[1], Theme.inset[2], Theme.inset[3], 0.72 * bgAlpha())
+
+    sc.hdrBg = sc:CreateTexture(nil, "BACKGROUND", nil, 1)
+    sc.hdrBg:SetPoint("TOPLEFT", 0, 0)
+    sc.hdrBg:SetPoint("TOPRIGHT", 0, 0)
+    sc.hdrBg:SetHeight(bH)
+    sc.hdrBg:SetColorTexture(1, 1, 1, 0.035 * bgAlpha())
+
+    sc.pill = sc:CreateTexture(nil, "ARTWORK")
+    sc.pill:SetPoint("TOPLEFT", 0, 0)
+    sc.pill:SetPoint("BOTTOMLEFT", 0, 0)
+    sc.pill:SetWidth(2)
+
+    sc.title = W.Text(sc, math.max(9, fs - 1), Theme.text)
+    sc.title:SetPoint("TOPLEFT", 7, -3)
+    sc.title:SetPoint("TOPRIGHT", -42, -3)
+
+    sc.tag = W.Text(sc, math.max(8, fs - 2), Theme.sticky, "RIGHT")
+    sc.tag:SetPoint("TOPRIGHT", -5, -4)
+
+    sc.text = W.Text(sc, math.max(9, fs - 1), Theme.text)
+    sc.text:SetWordWrap(true)
+    sc.text:SetJustifyV("TOP")
+    sc.text:SetPoint("TOPLEFT", 7, -(bH + 4))
+    sc.text:SetPoint("TOPRIGHT", -6, -(bH + 4))
+
+    sideStepCardPool[idx] = sc
+    return sc
+end
+
+local pinnedMembersOut = {}
+
+local function hideSidePanel()
+    lastSideCardCount = 0
+    if sideFrame and not sideUnlockActive then
+        sideFrame:Hide()
+    end
+end
+
+local function renderSidePanel(partyList, partyCount, guide, replaceNpc, maxH)
+    local pinnedCount = 0
+    for i = 1, partyCount do
+        local m = partyList[i]
+        if m and m.shortName and expandedParty[m.shortName] then
+            pinnedCount = pinnedCount + 1
+            pinnedMembersOut[pinnedCount] = m
+        end
+    end
+    for i = pinnedCount + 1, #pinnedMembersOut do
+        pinnedMembersOut[i] = nil
+    end
+
+    local previewOnly = (pinnedCount == 0 and sideUnlockActive)
+    if (pinnedCount == 0 and not previewOnly)
+        or (not previewOnly and ((frame and not frame:IsShown()) or (ns.db and ns.db.enabled == false)))
+    then
+        hideSidePanel()
+        return
+    end
+
+    ensureSidePanel()
+    local sw = sidePanelWidth()
+    sideFrame:SetWidth(sw)
+    sideAccentBar:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.9)
+
+    if previewOnly then
+        sideIconBg:Hide()
+        sideTitle:ClearAllPoints()
+        sideTitle:SetPoint("LEFT", 8, 0)
+        sideTitle:SetPoint("RIGHT", sideDockBtn, "LEFT", -4, 0)
+        sideTitle:SetText("Party Pop-Out")
+        sideTitle:SetTextColor(unpack(Theme.text))
+        for i = 1, #sideMemberHdrPool do sideMemberHdrPool[i]:Hide() end
+        for i = 1, #sideStepCardPool do sideStepCardPool[i]:Hide() end
+        lastSideCardCount = 0
+        if sidePreviewText then sidePreviewText:Show() end
+        sideContentHeight = 64
+        sideFrame:SetHeight(110)
+        positionSidePanel()
+        sideFrame:Show()
+        applySideScroll(0)
+        return
+    end
+
+    if sidePreviewText then sidePreviewText:Hide() end
+
+    if pinnedCount == 1 then
+        local m = pinnedMembersOut[1]
+        sideIconBg:Show()
+        local r, g, b = W.ApplyUnitPortrait(sideIcon, sideInitial, m)
+        local dispStep = m.resolvedStep or m.primaryStep
+        local hdr = m.shortName or m.name or "Party"
+        if dispStep then
+            hdr = hdr .. " · Step " .. tostring(dispStep)
+        end
+        sideTitle:ClearAllPoints()
+        sideTitle:SetPoint("LEFT", sideIconBg, "RIGHT", 5, 0)
+        sideTitle:SetPoint("RIGHT", sideDockBtn, "LEFT", -4, 0)
+        sideTitle:SetText(hdr)
+        sideTitle:SetTextColor(r, g, b, 1)
+    else
+        sideIconBg:Hide()
+        sideTitle:ClearAllPoints()
+        sideTitle:SetPoint("LEFT", 8, 0)
+        sideTitle:SetPoint("RIGHT", sideDockBtn, "LEFT", -4, 0)
+        sideTitle:SetFormattedText("Pinned Party (%d)", pinnedCount)
+        sideTitle:SetTextColor(unpack(Theme.text))
+    end
+
+    local sy = 0
+    local hdrIdx, cardIdx = 0, 0
+    local innerW = sw - 20
+    local bH = bannerHeight()
+
+    for pIdx = 1, pinnedCount do
+        local m = pinnedMembersOut[pIdx]
+        local r, g, b = W.ClassColor(m.class)
+        if pinnedCount > 1 then
+            hdrIdx = hdrIdx + 1
+            local mh = acquireSideMemberHdr(hdrIdx)
+            mh.shortName = m.shortName
+            W.ApplyUnitPortrait(mh.icon, mh.initial, m)
+            local dispStep = m.resolvedStep or m.primaryStep
+            local lbl = m.shortName or m.name or "Party"
+            if dispStep then
+                lbl = lbl .. " · Step " .. tostring(dispStep)
+            end
+            mh.label:SetText(lbl)
+            mh.label:SetTextColor(r, g, b, 1)
+            mh:ClearAllPoints()
+            mh:SetPoint("TOPLEFT", sideScrollContent, "TOPLEFT", 0, -sy)
+            mh:SetPoint("TOPRIGHT", sideScrollContent, "TOPRIGHT", 0, -sy)
+            sy = sy + 20
+        end
+
+        local steps = m.steps
+        if type(steps) == "table" then
+            for sIdx = 1, #steps do
+                local st = steps[sIdx]
+                if type(st) == "table" and not st.hidewindow and not st.hidetip then
+                    cardIdx = cardIdx + 1
+                    local sc = acquireSideStepCard(cardIdx)
+                    local pillR, pillG, pillB = r, g, b
+                    if st.sticky then
+                        pillR, pillG, pillB = Theme.sticky[1], Theme.sticky[2], Theme.sticky[3]
+                        sc.tag:SetText("STICKY")
+                        sc.tag:SetTextColor(unpack(Theme.sticky))
+                        sc.tag:Show()
+                    else
+                        sc.tag:Hide()
+                    end
+                    sc.pill:SetColorTexture(pillR, pillG, pillB, 0.95)
+                    local stepNum = (not st.sticky and m.resolvedStep) or st.index
+                    local title = (type(st.title) == "string" and st.title ~= "" and ns.FormatRXPText(st.title, replaceNpc))
+                        or (stepNum and ("Step " .. tostring(stepNum)))
+                        or ("Step " .. tostring(sIdx))
+                    sc.title:SetText(title)
+                    sc.title:SetTextColor(st.sticky and Theme.sticky[1] or r, st.sticky and Theme.sticky[2] or g, st.sticky and Theme.sticky[3] or b, 1)
+
+                    local formatted = ns.FormatMultilineRXPText(st.text, replaceNpc)
+                    sc.text:SetWidth(math.max(80, innerW - 14))
+                    sc.text:SetText(formatted ~= "" and formatted or " ")
+                    local textH = sc.text:GetStringHeight() or 12
+                    local boxH = math.max(bH + 16, bH + 4 + math.ceil(textH) + 6)
+                    sc:SetHeight(boxH)
+                    sc:ClearAllPoints()
+                    sc:SetPoint("TOPLEFT", sideScrollContent, "TOPLEFT", 0, -sy)
+                    sc:SetPoint("TOPRIGHT", sideScrollContent, "TOPRIGHT", 0, -sy)
+                    sy = sy + boxH + 4
+                end
+            end
+        end
+        if pIdx < pinnedCount then
+            sy = sy + 3
+        end
+    end
+
+    for i = hdrIdx + 1, #sideMemberHdrPool do
+        sideMemberHdrPool[i]:Hide()
+    end
+    for i = cardIdx + 1, #sideStepCardPool do
+        sideStepCardPool[i]:Hide()
+    end
+    lastSideCardCount = cardIdx
+
+    sideContentHeight = math.max(24, sy)
+    sideScrollContent:SetHeight(sideContentHeight)
+    local desiredH = PARTY_SIDE_HEADER_H + 14 + sideContentHeight
+    local finalH = ns.Clamp(desiredH, PARTY_SIDE_HEADER_H + 44, maxH)
+    sideFrame:SetHeight(finalH)
+    positionSidePanel()
+    sideFrame:Show()
+    applySideScroll(sideScrollOffset)
 end
 
 local partyByStep = {}
@@ -1365,34 +1837,6 @@ local function renderHeaderBar(w, up, state, guide, hasGuide)
     end
 end
 
-local function renderPartyDetail(member)
-    ctx.detailIdx = ctx.detailIdx + 1
-    local d = acquirePartyDetail(ctx.detailIdx)
-    d.member = member
-    local r, g, b = W.ClassColor(member.class)
-    d.bar:SetColorTexture(r, g, b, 0.95)
-    local hdr = member.shortName or member.name or "Party"
-    if member.primaryStep then
-        hdr = hdr .. " · Step " .. tostring(member.primaryStep)
-    end
-    if type(member.guideName) == "string" and member.guideName ~= "" and ctx.guide and member.guideName ~= ctx.guide.name then
-        hdr = hdr .. " (" .. member.guideName .. ")"
-    end
-    d.title:SetText(hdr)
-    d.title:SetTextColor(r, g, b, 1)
-    d.text:SetWidth(math.max(80, ctx.innerW - 14))
-    local formatted = ns.FormatPartyStepText(member.steps, ctx.replaceNpc)
-    d.text:SetText(formatted ~= "" and formatted or "No active objectives")
-    local textH = d.text:GetStringHeight() or 12
-    local titleH = math.max(18, bodyFontSize() + 7)
-    local boxH = math.max(titleH + 14, titleH + math.ceil(textH) + 6)
-    d:SetHeight(boxH)
-    d:ClearAllPoints()
-    d:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -ctx.y)
-    d:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -ctx.y)
-    ctx.y = ctx.y + boxH + 3
-end
-
 local function placeBorderPartyBadge(member, centerY, slotIdx)
     partyPlaced[member] = true
     ctx.badgeIdx = ctx.badgeIdx + 1
@@ -1440,20 +1884,6 @@ local function renderPartyPill(item)
     p:SetPoint("TOPRIGHT", scrollContent, "TOPRIGHT", 0, -ctx.y)
     placeBorderPartyBadge(m, ctx.y + (pH * 0.5), 0)
     ctx.y = ctx.y + pH + 2
-    if pinned then
-        renderPartyDetail(m)
-    end
-end
-
-local function renderExpandedRowParty(members)
-    if not (members and #members > 0) then
-        return
-    end
-    for i = 1, #members do
-        if expandedParty[members[i].shortName] then
-            renderPartyDetail(members[i])
-        end
-    end
 end
 
 local function renderActiveSteps(activeSteps, activeCount, state)
@@ -1558,7 +1988,6 @@ local function renderActiveSteps(activeSteps, activeCount, state)
                     end
                 end
             end
-            renderExpandedRowParty(stepParty)
             ctx.y = ctx.y + 4
         end
     end
@@ -1619,7 +2048,6 @@ local function renderUpcomingSteps(guide, cur, maxH)
             end
 
             ctx.y = ctx.y + upRowH
-            renderExpandedRowParty(rowParty)
         end
     end
     if added == 0 then
@@ -1640,7 +2068,7 @@ local function renderBottomOffCardParty(sameGuideCount, cur)
                 partyBottomOffCard[bottomCount] = slot
             end
             slot.member = m
-            slot.statusText = ns.PartyOffCardStatus(m, cur, true)
+            slot.statusText = ns.PartyOffCardStatus(m, cur, true, m.resolvedStep)
         end
     end
     if bottomCount > 0 then
@@ -1813,12 +2241,29 @@ renderLayout = function()
         headerLine:Hide()
         if partyTabBar then partyTabBar:Hide() end
         if partyTabLine then partyTabLine:Hide() end
+        hideSidePanel()
         setCardHeight(HEADER_HEIGHT + 2)
         return
     end
 
     body:Show()
     headerLine:Show()
+
+    -- Prune stale pinned members against all currently active party members
+    for k in pairs(partyActiveNames) do partyActiveNames[k] = nil end
+    for i = 1, partyCount do
+        local m = partyList[i]
+        if m and m.shortName then
+            partyActiveNames[m.shortName] = true
+            local resolvedIdx = ns.ResolvePartyStepIndex(m, guide)
+            m.resolvedStep = resolvedIdx
+        end
+    end
+    for k in pairs(expandedParty) do
+        if not partyActiveNames[k] then
+            expandedParty[k] = nil
+        end
+    end
 
     local tabIdx, viewedMember = 0, nil
     if showTabBar then
@@ -1848,6 +2293,7 @@ renderLayout = function()
         local finalH = unlockActive and maxH or ns.Clamp(desiredH, HEADER_HEIGHT + extraChromeH + 44, maxH)
         setCardHeight(finalH)
         applyScroll(scrollOffset)
+        renderSidePanel(partyList, partyCount, guide, ctx.replaceNpc, maxH)
         return
     end
 
@@ -1866,6 +2312,7 @@ renderLayout = function()
         local h = ns.Clamp(HEADER_HEIGHT + extraChromeH + BODY_PAD_Y * 2 + contentHeight + 4, HEADER_HEIGHT + extraChromeH + 48, maxH)
         setCardHeight(h)
         applyScroll(0)
+        renderSidePanel(partyList, partyCount, guide, ctx.replaceNpc, maxH)
         return
     end
 
@@ -1888,13 +2335,8 @@ renderLayout = function()
     end
     local topOffCount, sameGuideCount = ns.PartitionPartyMembers(
         minList, minCount, guide, cur, minActiveIdx,
-        partyTopOffCard, partySameGuide, partyByStep, partyActiveNames
+        partyTopOffCard, partySameGuide, partyByStep
     )
-    for k in pairs(expandedParty) do
-        if not partyActiveNames[k] then
-            expandedParty[k] = nil
-        end
-    end
 
     if topOffCount > 0 then
         for i = 1, topOffCount do
@@ -1918,6 +2360,7 @@ renderLayout = function()
     local finalH = unlockActive and maxH or ns.Clamp(desiredH, HEADER_HEIGHT + extraChromeH + 44, maxH)
     setCardHeight(finalH)
     applyScroll(scrollOffset)
+    renderSidePanel(partyList, partyCount, guide, ctx.replaceNpc, maxH)
 end
 
 -- EllesmereUI Unlock Mode integration (exact Raccoon contract) --------------
@@ -1938,6 +2381,14 @@ local function onUnlockModeChanged(active)
     if not wasShownBeforeUnlock and ns.db and not ns.db.enabled then
         frame:Hide()
     end
+end
+
+local function onSideUnlockModeChanged(active)
+    sideUnlockActive = active == true
+    if not frame then
+        return
+    end
+    renderLayout()
 end
 
 local function registerWithEllesmere()
@@ -1978,10 +2429,39 @@ local function registerWithEllesmere()
         end,
         applyPosition = applyPosition,
     }
+    local function saveSidePos(_, point, relPoint, x, y)
+        if not ns.db then return end
+        local h = (sideFrame and sideFrame:GetHeight()) or 110
+        local np, nrp, nx, ny = ns.NormalizeTopAnchor(point, relPoint, x, y, h)
+        ns.db.partySidePos = { point = np, relPoint = nrp, x = nx, y = ny }
+        positionSidePanel()
+    end
+    local sideSpec = {
+        key = "BestedXP_PartySide",
+        label = ns.TITLE .. " Party Pop-Out",
+        group = ns.TITLE,
+        order = 915,
+        noSpecLayout = true,
+        getFrame = function() return ensureSidePanel() end,
+        getSize = function() return sidePanelWidth(), (sideFrame and sideFrame:GetHeight()) or 110 end,
+        setWidth = function(_, w)
+            if w then Card.SetSidePanelWidth(w) end
+        end,
+        savePos = saveSidePos,
+        loadPos = function() return ns.db and ns.db.partySidePos end,
+        clearPos = function() Card.RedockSidePanel() end,
+        applyPos = positionSidePanel,
+        savePosition = saveSidePos,
+        loadPosition = function() return ns.db and ns.db.partySidePos end,
+        clearPosition = function() Card.RedockSidePanel() end,
+        applyPosition = positionSidePanel,
+    }
     local elem = type(eui.MakeUnlockElement) == "function" and eui.MakeUnlockElement(spec) or spec
-    pcall(eui.RegisterUnlockElements, eui, { elem }, ns.TITLE)
+    local sideElem = type(eui.MakeUnlockElement) == "function" and eui.MakeUnlockElement(sideSpec) or sideSpec
+    pcall(eui.RegisterUnlockElements, eui, { elem, sideElem }, ns.TITLE)
     if type(eui.RegisterUnlockModeListener) == "function" then
         pcall(eui.RegisterUnlockModeListener, eui, "BestedXP_Card", onUnlockModeChanged)
+        pcall(eui.RegisterUnlockModeListener, eui, "BestedXP_PartySide", onSideUnlockModeChanged)
     end
 end
 
@@ -2070,6 +2550,7 @@ end
 function Card.ResetPosition()
     if ns.db then
         ns.db.pos = nil
+        ns.db.partySidePos = nil
     end
     applyPosition()
     renderLayout()
@@ -2086,6 +2567,7 @@ function Card.Hide()
     if frame then
         frame:Hide()
     end
+    hideSidePanel()
     syncQuestTracker(false)
 end
 
@@ -2095,13 +2577,38 @@ function Card.SetCombatHidden(inCombat)
     end
     if ns.db and ns.db.hideInCombat and inCombat then
         frame:Hide()
+        hideSidePanel()
     elseif ns.db and ns.db.enabled then
         frame:Show()
+        renderLayout()
     end
 end
 
 function Card.GetFrame()
     return frame
+end
+
+function Card.GetSidePanelFrame()
+    return sideFrame
+end
+
+function Card.IsSidePanelShown()
+    return sideFrame ~= nil and sideFrame:IsShown() == true
+end
+
+function Card.RedockSidePanel()
+    if ns.db then
+        ns.db.partySidePos = nil
+    end
+    positionSidePanel()
+end
+
+function Card.SetSidePanelWidth(w)
+    if not ns.db then
+        return
+    end
+    ns.db.partySideWidth = ns.Clamp(math.floor((tonumber(w) or ns.PARTY_SIDE_DEFAULT_WIDTH) + 0.5), ns.PARTY_SIDE_MIN_WIDTH, ns.PARTY_SIDE_MAX_WIDTH)
+    renderLayout()
 end
 
 function Card.TogglePartyExpanded(shortName)
@@ -2118,7 +2625,7 @@ function Card.TogglePartyExpanded(shortName)
 end
 
 function Card.GetPartyUIStats()
-    return lastPartyBadgeCount, lastPartyPillCount, lastPartyDetailCount
+    return lastPartyBadgeCount, lastPartyPillCount, lastSideCardCount
 end
 
 function Card.SelectPartyTab(shortName)
@@ -2369,6 +2876,7 @@ function Card.Init()
 
     applyChromeLayout()
     applyPosition()
+    ensureSidePanel()
     applyBackgroundAlpha()
     applyFontSizes()
     registerWithEllesmere()

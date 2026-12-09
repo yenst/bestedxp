@@ -319,7 +319,7 @@ local function buildPartyTab(page, colW)
     hint:SetWordWrap(true)
     hint:SetWidth(fullW)
     hint:SetPoint("TOPLEFT", page, "TOPLEFT", 0, y)
-    hint:SetText("Minimalist pins teammate portraits along the left or right border of the Step Card (hover for progress, click to expand inline). Tabbed adds player tabs inside the Step Card.")
+    hint:SetText("Minimalist pins teammate portraits along the card border (hover for progress, click to pin side-by-side). Tabbed adds player tabs inside the card (drag or right-click a tab to pop it out to the side).")
     y = y - 40
 
     local testPartyBtn = W.Button(page, "Test Party", 124, 22, function()

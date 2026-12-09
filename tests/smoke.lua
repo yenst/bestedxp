@@ -363,6 +363,7 @@ local sampleGuide = {
     steps = {
         {
             index = 1,
+            stepId = 10010,
             active = true,
             title = "Start Northshire",
             elements = {
@@ -370,15 +371,19 @@ local sampleGuide = {
                 { text = "Accept A Threat Within", completed = false, skip = false, tag = "accept" },
             },
         },
-        { index = 2, title = "Kill Kobolds", elements = { { text = "Kill |cRXP_ENEMY_Kobold Vermin|r" } } },
-        { index = 3, title = "Turn in Kobolds", elements = { { text = "Turn in Kobold Camp Cleanup" } } },
-        { index = 4, title = "Wolves", elements = { { text = "Kill Young Wolves" } } },
-        { index = 5, title = "Brotherhood", elements = { { text = "Investigate Echo Ridge" } } },
-        { index = 6, title = "Vineyard", elements = { { text = "Clear Northshire Vineyards" } } },
-        { index = 7, title = "Milly's Harvest", elements = { { text = "Collect Milly's Harvest" } } },
-        { index = 8, title = "Goldshire", elements = { { text = "Run to Goldshire" } } },
-        { index = 9, title = "Innkeeper", elements = { { text = "Set Hearthstone" } } },
-        { index = 10, title = "Fargodeep", elements = { { text = "Scout Fargodeep Mine" } } },
+        { index = 2, stepId = 10020, title = "Kill Kobolds", elements = { { text = "Kill |cRXP_ENEMY_Kobold Vermin|r" } } },
+        { index = 3, stepId = 10030, title = "Turn in Kobolds", elements = { { text = "Turn in Kobold Camp Cleanup" } } },
+        { index = 4, stepId = 10040, title = "Wolves", elements = { { text = "Kill Young Wolves" } } },
+        { index = 5, stepId = 10050, title = "Brotherhood", elements = { { text = "Investigate Echo Ridge" } } },
+        { index = 6, stepId = 10060, title = "Vineyard", elements = { { text = "Clear Northshire Vineyards" } } },
+        { index = 7, stepId = 10070, title = "Milly's Harvest", elements = { { text = "Collect Milly's Harvest" } } },
+        { index = 8, stepId = 10080, title = "Goldshire", elements = { { text = "Run to Goldshire" } } },
+        { index = 9, stepId = 10090, title = "Innkeeper", elements = { { text = "Set Hearthstone" } } },
+        { index = 10, stepId = 10100, title = "Fargodeep", elements = { { text = "Scout Fargodeep Mine" } } },
+    },
+    stepIds = {
+        [10010] = 1, [10020] = 2, [10030] = 3, [10040] = 4, [10050] = 5,
+        [10060] = 6, [10070] = 7, [10080] = 8, [10090] = 9, [10100] = 10,
     },
 }
 
@@ -604,12 +609,13 @@ check(renderCount == 0, "burst updates deferred until timer flush")
 flushTimers()
 check(renderCount == 1, "10 burst UpdateText calls coalesced into exactly 1 UI render")
 
--- 3. Verify EllesmereUI Unlock Mode registration for all 3 elements ---------
+-- 3. Verify EllesmereUI Unlock Mode registration for all 4 elements ---------
 check(unlockElements["BestedXP_Card"] ~= nil, "Card registered with EllesmereUI Unlock Mode")
+check(unlockElements["BestedXP_PartySide"] ~= nil, "Party Pop-Out registered with EllesmereUI Unlock Mode")
 check(unlockElements["BestedXP_Items"] ~= nil, "Quest Items registered with EllesmereUI Unlock Mode")
 check(unlockElements["BestedXP_Arrow"] ~= nil, "Arrow registered with EllesmereUI Unlock Mode")
-check(unlockListeners["BestedXP_Card"] ~= nil and unlockListeners["BestedXP_Items"] ~= nil and unlockListeners["BestedXP_Arrow"] ~= nil,
-    "All 3 modules registered distinct Unlock Mode listeners without key collision")
+check(unlockListeners["BestedXP_Card"] ~= nil and unlockListeners["BestedXP_PartySide"] ~= nil and unlockListeners["BestedXP_Items"] ~= nil and unlockListeners["BestedXP_Arrow"] ~= nil,
+    "All 4 elements registered distinct Unlock Mode listeners without key collision")
 
 unlockElements["BestedXP_Card"].setWidth("BestedXP_Card", 360)
 unlockElements["BestedXP_Card"].setHeight("BestedXP_Card", 420)
@@ -719,11 +725,20 @@ local collected = ns.Items.Collect()
 check(#collected == 1 and collected[1].texture == 537768, "uncached quest item resolves icon via C_Container.GetContainerItemInfo")
 mockRXP.activeItems = {}
 
--- Unlock mode shows preview even when items are empty
+-- Unlock mode shows preview even when items & party pop-out are empty
 for _, fn in pairs(unlockListeners) do fn(true) end
 check(itemsFrame:IsShown() == true, "Unlock mode displays Items preview when empty")
+check(ns.Card.IsSidePanelShown() == true, "Unlock mode displays Party Pop-Out preview when empty")
+unlockElements["BestedXP_PartySide"].savePos("BestedXP_PartySide", "CENTER", "CENTER", 200, 100)
+check(BestedXPDB.partySidePos and BestedXPDB.partySidePos.point == "TOP" and BestedXPDB.partySidePos.x == 200,
+    "Party Pop-Out Unlock Mode savePos normalizes to TOP anchor")
+unlockElements["BestedXP_PartySide"].setWidth("BestedXP_PartySide", 260)
+check(BestedXPDB.partySideWidth == 260, "Party Pop-Out Unlock Mode setWidth updates BestedXPDB.partySideWidth")
+unlockElements["BestedXP_PartySide"].clearPos("BestedXP_PartySide")
+check(BestedXPDB.partySidePos == nil, "Party Pop-Out Unlock Mode clearPos re-docks beside Step Card")
 for _, fn in pairs(unlockListeners) do fn(false) end
 check(itemsFrame:IsShown() == false, "Exiting unlock mode re-hides empty Items bar")
+check(ns.Card.IsSidePanelShown() == false, "Exiting unlock mode re-hides empty Party Pop-Out panel")
 
 -- 6. Verify Waypoint Arrow throttling & idle OnUpdate detachment ------------
 local arrowFrame = ns.Arrow.GetFrame()
@@ -831,9 +846,10 @@ _G.CLASS_ICON_TCOORDS = {
 }
 
 mockRXP._decodedPayloads = {
-    ["P_STEP1"] = { { index = 1, title = "Start Northshire", text = "Loot |cRXP_LOOT_Wolf Meat|r (3/6)" } },
-    ["P_STEP3"] = { { index = 3, title = "Turn in Kobolds", text = "Turn in Kobold Camp Cleanup" } },
-    ["P_OTHER"] = { { index = 5, title = "Goldshire Inn", text = "Set Hearthstone in Goldshire" } },
+    -- Simulates class step-number drift: teammate is on raw step 4 with stepId 10010 (= player's local Step 1!)
+    ["P_STEP1"] = { { index = 4, stepId = 10010, title = "Start Northshire", text = "Loot |cRXP_LOOT_Wolf Meat|r (3/6)" } },
+    ["P_STEP3"] = { { index = 6, stepId = 10030, title = "Turn in Kobolds", text = "Turn in Kobold Camp Cleanup" } },
+    ["P_OTHER"] = { { index = 5, stepId = 99999, title = "Goldshire Inn", text = "Set Hearthstone in Goldshire" } },
 }
 
 -- While Kill Communications is true (default), incoming STEP payloads are ignored
@@ -853,23 +869,28 @@ ns.Killer.RequestRefresh(true, false, false, false)
 flushTimers()
 check(#broadcastedPayloads == 1, "Identical step payload deduplicated (no duplicate party broadcast)")
 
--- Teammate on same active step (Step 1) -> 1 portrait badge pinned onto Step 1 banner
+-- Teammate on same active step (raw step 4, stepId 10010 -> player's local Step 1) -> 1 border portrait badge on Step 1
 mockRXP.v2.events:Trigger("UpdateActiveSteps", "P_STEP1", "Tharok-Realm")
 flushTimers()
 local pList, pCnt = ns.Killer.GetPartyMembers()
-check(pCnt == 1 and pList[1].shortName == "Tharok" and pList[1].primaryStep == 1 and pList[1].unit == "party1",
-    "Incoming V2 STEP payload tracked with resolved party unit")
+check(pCnt == 1 and pList[1].shortName == "Tharok" and pList[1].primaryStep == 4 and pList[1].primaryStepId == 10010 and pList[1].resolvedStep == 1 and pList[1].unit == "party1",
+    "Incoming V2 STEP payload maps class-drifted step 4 via stepId 10010 to local Step 1")
 local bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
 check(bCnt == 1 and pillCnt == 0 and detCnt == 0 and portraitCalls >= 1,
     "Same-step teammate renders 1 portrait badge on active step banner")
 
--- Click/toggle expand -> inline detail box appears below step, then collapses
-check(ns.Card.TogglePartyExpanded("Tharok") == true, "TogglePartyExpanded pins teammate inline")
+-- Click/toggle pin -> side-by-side pinned party panel appears docked beside Step Card, with zero OnUpdate
+check(ns.Card.TogglePartyExpanded("Tharok") == true, "TogglePartyExpanded pins teammate to side panel")
 bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
-check(bCnt == 1 and detCnt == 1, "Pinned teammate renders inline detail box")
-check(ns.Card.TogglePartyExpanded("Tharok") == false, "Second toggle collapses teammate inline detail")
+check(bCnt == 1 and detCnt == 1 and ns.Card.IsSidePanelShown() == true, "Pinned teammate opens side-by-side party panel")
+check(ns.Card.GetSidePanelFrame():GetScript("OnUpdate") == nil, "Side-pinned party panel maintains zero steady-state OnUpdate")
+-- Detach & redock side panel cleanly
+BestedXPDB.partySidePos = { point = "TOPLEFT", relPoint = "TOPLEFT", x = 300, y = -200 }
+ns.Card.RedockSidePanel()
+check(BestedXPDB.partySidePos == nil, "RedockSidePanel clears detached position and snaps back beside Step Card")
+check(ns.Card.TogglePartyExpanded("Tharok") == false, "Second toggle unpins teammate and hides side panel")
 bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
-check(detCnt == 0, "Collapsed teammate hides inline detail box")
+check(detCnt == 0 and ns.Card.IsSidePanelShown() == false, "Unpinned teammate hides side-by-side party panel")
 
 -- Teammate advances to upcoming step (Step 3) -> portrait badge moves onto upcoming row 3
 mockRXP.v2.events:Trigger("UpdateActiveSteps", "P_STEP3", "Tharok-Realm")
@@ -918,16 +939,19 @@ tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
 check(tabCnt == 3 and stepCardCnt == 1, "Viewing teammate tab renders their active step card inside the Step Card")
 check(ns.Card.SelectPartyTab("You") == nil and ns.Card.GetActivePartyTab() == nil,
     "Selecting You tab returns the Step Card body to player's own steps")
+-- Popping out a teammate in Tabbed mode opens the side-by-side panel alongside You tab
+check(ns.Card.TogglePartyExpanded("Tharok") == true and ns.Card.IsSidePanelShown() == true,
+    "Popping out a teammate in Tabbed mode displays them in the side-by-side panel")
 check(ns.Card.GetFrame():GetScript("OnUpdate") == nil, "Step Card maintains zero steady-state OnUpdate in tabbed mode")
 
--- Leaving group prunes all party UI cleanly and hides in-window tab bar
+-- Leaving group prunes all party UI cleanly, hides in-window tab bar, and hides side panel
 partyRoster = {}
 onEvent(eventFrame, "GROUP_LEFT")
 flushTimers()
 bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
 tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
-check(bCnt == 0 and pillCnt == 0 and detCnt == 0 and tabCnt == 0 and stepCardCnt == 0 and ns.Killer.HasPartyMembers() == false,
-    "GROUP_LEFT clears all party members and hides all party UI elements & tabs")
+check(bCnt == 0 and pillCnt == 0 and detCnt == 0 and tabCnt == 0 and stepCardCnt == 0 and ns.Card.IsSidePanelShown() == false and ns.Killer.HasPartyMembers() == false,
+    "GROUP_LEFT clears all party members and hides all party UI elements, tabs, and side panel")
 
 -- 9. Verify Debug / Test Party preview works solo & pulls real steps from current guide
 BestedXPDB.killModules.communications = true

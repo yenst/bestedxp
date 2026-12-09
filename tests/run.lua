@@ -24,8 +24,9 @@ check(db.showUpcoming == true and db.showItems == true and db.showArrow == true 
 check(db.partyMode == "minimal" and db.partyPortraitSide == "left", "party mode & portrait side defaults set")
 check(ns.NormalizePartyMode("tabs") == "tabs" and ns.NormalizePartyMode("minimal") == "minimal" and ns.NormalizePartyMode("bogus") == "minimal", "NormalizePartyMode validates mode")
 check(ns.NormalizePartyPortraitSide("right") == "right" and ns.NormalizePartyPortraitSide("left") == "left" and ns.NormalizePartyPortraitSide("top") == "left", "NormalizePartyPortraitSide validates side")
-local dbTabs = ns.ApplyDefaults({ partyMode = "tabs", partyPortraitSide = "right", fontSize = 99 })
+local dbTabs = ns.ApplyDefaults({ partyMode = "tabs", partyPortraitSide = "right", partySideWidth = 9999, fontSize = 99 })
 check(dbTabs.partyMode == "tabs" and dbTabs.partyPortraitSide == "right", "partyMode & partyPortraitSide preserved")
+check(db.partySideWidth == ns.PARTY_SIDE_DEFAULT_WIDTH and dbTabs.partySideWidth == ns.PARTY_SIDE_MAX_WIDTH, "partySideWidth defaults and clamps cleanly")
 check(db.fontSize == ns.FONT_DEFAULT_SIZE and dbTabs.fontSize == ns.FONT_MAX_SIZE, "fontSize defaults and clamps cleanly")
 check(db.expandUpwards == false, "expandUpwards defaults to false")
 
@@ -140,12 +141,12 @@ check(tp == "TOPRIGHT" and trp == "TOPRIGHT" and tx == -32 and ty == -160, "TOP 
 
 -- 10. Party step helpers: PartyPrimaryStep, FormatPartyStepText, IsPartyMemberSameGuide, ClassifyPartyMembers
 local pSteps = {
-    { index = 12, sticky = true, title = "Sticky Grind", text = "Kill |cRXP_ENEMY_Defias::99|r (4/8)" },
-    { index = 14, sticky = false, title = "Westfall", text = "  Loot |cRXP_LOOT_Bandana|r (5/8)\n  Talk to |cRXP_FRIENDLY_Gryan|r" },
-    { index = 15, hidewindow = true, text = "hidden" },
+    { index = 12, stepId = 50120, sticky = true, title = "Sticky Grind", text = "Kill |cRXP_ENEMY_Defias::99|r (4/8)" },
+    { index = 14, stepId = 50140, sticky = false, title = "Westfall", text = "  Loot |cRXP_LOOT_Bandana|r (5/8)\n  Talk to |cRXP_FRIENDLY_Gryan|r" },
+    { index = 15, stepId = 50150, hidewindow = true, text = "hidden" },
 }
-local pIdx, pTitle = ns.PartyPrimaryStep(pSteps)
-check(pIdx == 14 and pTitle == "Westfall", "PartyPrimaryStep picks highest non-sticky visible step")
+local pIdx, pTitle, pStepId = ns.PartyPrimaryStep(pSteps)
+check(pIdx == 14 and pTitle == "Westfall" and pStepId == 50140, "PartyPrimaryStep picks highest non-sticky visible step and stepId")
 
 local stickyOnlyIdx = ns.PartyPrimaryStep({ { index = 8, sticky = true }, { index = 11, sticky = true } })
 check(stickyOnlyIdx == 11, "PartyPrimaryStep falls back to highest sticky step when no non-sticky step exists")
@@ -158,16 +159,17 @@ check(formattedMulti:find("Sticky Grind", 1, true) ~= nil and formattedMulti:fin
 
 local testGuide = {
     name = "10-14 Westfall",
+    stepIds = { [10010] = 1, [10020] = 2, [10030] = 3, [10040] = 4, [10050] = 5, [10060] = 6, [10070] = 7, [10080] = 8, [10090] = 9 },
     steps = {
-        { index = 1, title = "A" },
-        { index = 2, title = "B" },
-        { index = 3, title = "C" },
-        { index = 4, title = "D" },
-        { index = 5, title = "E" },
-        { index = 6, title = "F" },
-        { index = 7, title = "G" },
-        { index = 8, title = "H" },
-        { index = 9, title = "I" },
+        { index = 1, stepId = 10010, title = "A" },
+        { index = 2, stepId = 10020, title = "B" },
+        { index = 3, stepId = 10030, title = "C" },
+        { index = 4, stepId = 10040, title = "D" },
+        { index = 5, stepId = 10050, title = "E" },
+        { index = 6, stepId = 10060, title = "F" },
+        { index = 7, stepId = 10070, title = "G" },
+        { index = 8, stepId = 10080, title = "H" },
+        { index = 9, stepId = 10090, title = "I" },
     },
 }
 check(ns.IsPartyMemberSameGuide({ guideName = "10-14 Westfall", primaryStep = 5 }, testGuide) == true, "Same guideName matches")
@@ -176,22 +178,32 @@ check(ns.IsPartyMemberSameGuide({ primaryStep = 5, primaryTitle = "E" }, testGui
 check(ns.IsPartyMemberSameGuide({ primaryStep = 5, primaryTitle = "Unrelated Step" }, testGuide) == false, "Missing guideName rejected on conflicting step title")
 check(ns.IsPartyMemberSameGuide({ primaryStep = 99 }, testGuide) == false, "Out-of-range step rejected")
 
+-- Class-independent stepId resolution: Priest on raw step 80 with stepId 10050 maps to Druid's local step 5!
+local mappedIdx, mappedSame = ns.ResolvePartyStepIndex({ guideName = "10-14 Westfall", primaryStep = 80, primaryStepId = 10050 }, testGuide)
+check(mappedIdx == 5 and mappedSame == true, "ResolvePartyStepIndex maps class-drifted raw step 80 via stepId to local step 5")
+-- Class-only step between shared steps (stepId 10053 between 10050 and 10060) interpolates to nearest local step (5)
+local interpIdx, interpSame = ns.ResolvePartyStepIndex({ guideName = "10-14 Westfall", primaryStep = 81, primaryStepId = 10053 }, testGuide)
+check(interpIdx == 5 and interpSame == true, "ResolvePartyStepIndex interpolates class-only stepId to nearest local step")
+-- Different guide name rejected even if step index matches
+local diffIdx, diffSame = ns.ResolvePartyStepIndex({ guideName = "1-6 Elwynn", primaryStep = 5, primaryStepId = 99999 }, testGuide)
+check(diffIdx == nil and diffSame == false, "ResolvePartyStepIndex rejects different guideName")
+
 local topOut, sameOut, byStepOut, activeNamesOut = {}, {}, {}, {}
 local topCnt, sameCnt = ns.PartitionPartyMembers({
-    { shortName = "OnCur", guideName = "10-14 Westfall", primaryStep = 5 },
-    { shortName = "Behind", guideName = "10-14 Westfall", primaryStep = 2 },
-    { shortName = "FarAhead", guideName = "10-14 Westfall", primaryStep = 9 },
+    { shortName = "PriestDrift", guideName = "10-14 Westfall", primaryStep = 80, primaryStepId = 10050 },
+    { shortName = "Behind", guideName = "10-14 Westfall", primaryStep = 2, primaryStepId = 10020 },
+    { shortName = "FarAhead", guideName = "10-14 Westfall", primaryStep = 12, primaryStepId = 10090 },
     { shortName = "Other", guideName = "1-6 Elwynn", primaryStep = 5 },
 }, 4, testGuide, 5, 5, topOut, sameOut, byStepOut, activeNamesOut)
 check(topCnt == 2 and sameCnt == 2, "PartitionPartyMembers splits top off-card vs same-guide candidates")
-check(byStepOut[5] and #byStepOut[5] == 1 and byStepOut[5][1].shortName == "OnCur", "Same-guide current step bucketed under step 5")
-check(byStepOut[9] and #byStepOut[9] == 1 and byStepOut[9][1].shortName == "FarAhead", "Same-guide ahead step bucketed under step 9")
+check(byStepOut[5] and #byStepOut[5] == 1 and byStepOut[5][1].shortName == "PriestDrift", "Class-drifted Priest (raw 80 -> local 5) bucketed under step 5")
+check(byStepOut[9] and #byStepOut[9] == 1 and byStepOut[9][1].shortName == "FarAhead", "Class-drifted ahead teammate (raw 12 -> local 9) bucketed under step 9")
 check(topOut[1].statusText == "Step 2 (-3)" and topOut[2].statusText == "Step 5 (Other)",
     "Top off-card status strings formatted cleanly")
-check(ns.PartyOffCardStatus({ primaryStep = 9 }, 5, true) == "Step 9 (+4)", "PartyOffCardStatus formats positive step delta")
+check(ns.PartyOffCardStatus({ primaryStep = 12 }, 5, true, 9) == "Step 9 (+4)", "PartyOffCardStatus formats positive step delta using resolved local step")
 check(ns.FormatMultilineRXPText("  Line 1  \n\n  |cRXP_ENEMY_Mob::12|r  ") == "Line 1\n|cFFFF6B57Mob|r",
     "FormatMultilineRXPText drops blank lines and cleans tokens")
-check(activeNamesOut.OnCur and activeNamesOut.Behind and activeNamesOut.FarAhead and activeNamesOut.Other,
+check(activeNamesOut.PriestDrift and activeNamesOut.Behind and activeNamesOut.FarAhead and activeNamesOut.Other,
     "PartitionPartyMembers populates activeNames set")
 
 print(string.format("unit tests OK (%d assertions)", passed))
