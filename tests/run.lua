@@ -206,4 +206,83 @@ check(ns.FormatMultilineRXPText("  Line 1  \n\n  |cRXP_ENEMY_Mob::12|r  ") == "L
 check(activeNamesOut.PriestDrift and activeNamesOut.Behind and activeNamesOut.FarAhead and activeNamesOut.Other,
     "PartitionPartyMembers populates activeNames set")
 
+-- 11. Guide Importer pure-Lua helpers (paste buffer, envelope, RC4, zlib header, Adler-32, null split)
+local pb = ns.CreatePasteBuffer(64)
+local samplePaste = string.rep("AbCd1234", 30) .. "XYZ" -- 243 bytes across 4 chunks
+for i = 1, #samplePaste do
+    pb:Push(samplePaste:sub(i, i))
+end
+check(pb:Length() == #samplePaste, "CreatePasteBuffer tracks exact byte length")
+local flushed = pb:Flush()
+check(flushed == samplePaste, "CreatePasteBuffer Flush reassembles exact multi-chunk string")
+check(pb:Length() == 0 and pb:Flush() == "", "CreatePasteBuffer resets after Flush")
+pb:Push("abc")
+pb:Reset()
+check(pb:Length() == 0 and pb:Flush() == "", "CreatePasteBuffer Reset clears buffered data")
+
+local envStr, envGuides, envVer = ns.ParseImportEnvelope("  \n221|2052865974:AAAA%|40000\r\n  ", 40000)
+check(envStr == "221|2052865974:AAAA%|40000" and envGuides == 221 and envVer == 40000,
+    "ParseImportEnvelope trims noise and extracts guide count and version")
+local negStr, negGuides = ns.ParseImportEnvelope("12|-12345:BBBB%|40000", 40000)
+check(negStr ~= nil and negGuides == 12, "ParseImportEnvelope accepts negative hash")
+local badVer, badVerErr = ns.ParseImportEnvelope("5|123:AAAA%|30000", 40000)
+check(badVer == nil and badVerErr:find("Incompatible guide", 1, true) ~= nil, "ParseImportEnvelope rejects older version")
+local badEnv = ns.ParseImportEnvelope("not-a-valid-guide")
+check(badEnv == nil, "ParseImportEnvelope rejects malformed input")
+
+local segs = ns.ExtractImportSegments("2|111:QWJD%|222:REVG%|40000")
+check(#segs == 2 and segs[1].hash == 111 and segs[1].mode == 58 and segs[1].content == "QWJD"
+    and segs[2].hash == 222 and segs[2].content == "REVG",
+    "ExtractImportSegments extracts all segments cleanly")
+
+-- Adler-32 RFC 1950 test vector ("Wikipedia" == 0x11E60398) + chunked large payload
+check(ns.Adler32Chunked("") == 1, "Adler32Chunked empty string == 1")
+check(ns.Adler32Chunked("Wikipedia") == 0x11E60398, "Adler32Chunked matches RFC 1950 vector for 'Wikipedia'")
+local bigStr = string.rep("RestedXP Guide Step Line 1234567890\n", 1200) -- ~43 KB
+local a32Yields = 0
+local a32Chunked = ns.Adler32Chunked(bigStr, function() a32Yields = a32Yields + 1 end, 8192)
+local a32Single = ns.Adler32Chunked(bigStr)
+check(a32Chunked == a32Single and a32Yields >= 4, "Adler32Chunked matches single-pass and yields per chunk")
+
+-- RC4 symmetry & non-mutation of keyS (tests both 8-byte unrolled loop & tail)
+local keyS = {}
+for i = 0, 255 do keyS[i] = (i * 17 + 43) % 256 end
+local keyCopy = {}
+for i = 0, 255 do keyCopy[i] = keyS[i] end
+local plain = string.rep("Hello Forever Leveling Guide! ", 17) .. "tail!" -- 515 bytes (non-multiple of 8 & chunk)
+local rc4Yields = 0
+local cipher = ns.RC4DecryptChunked(plain, keyS, function() rc4Yields = rc4Yields + 1 end, 128)
+check(cipher ~= plain and #cipher == #plain and rc4Yields >= 4, "RC4DecryptChunked encrypts and yields per chunk")
+local roundtrip = ns.RC4DecryptChunked(cipher, keyS, nil, 128)
+check(roundtrip == plain, "RC4DecryptChunked round-trips symmetrically")
+local keyUnchanged = true
+for i = 0, 255 do
+    if keyS[i] ~= keyCopy[i] then keyUnchanged = false; break end
+end
+check(keyUnchanged, "RC4DecryptChunked does not mutate caller keyS")
+
+-- ValidateZlibHeader: valid header + big-endian Adler-32 trailer (including negative hash mod 2^32)
+local function makeTrailer(h)
+    local u = h % 4294967296
+    local b1 = math.floor(u / 0x1000000) % 256
+    local b2 = math.floor(u / 0x10000) % 256
+    local b3 = math.floor(u / 0x100) % 256
+    local b4 = u % 256
+    return string.char(b1, b2, b3, b4)
+end
+local validZlib = string.char(0x78, 0x9c) .. "payload" .. makeTrailer(0x11E60398)
+check(ns.ValidateZlibHeader(validZlib, 0x11E60398) == true, "ValidateZlibHeader accepts valid zlib stream & hash")
+local negHash = -123456789
+local validNegZlib = string.char(0x78, 0x9c) .. "payload" .. makeTrailer(negHash)
+check(ns.ValidateZlibHeader(validNegZlib, negHash) == true, "ValidateZlibHeader handles negative hash mod 2^32")
+check(ns.ValidateZlibHeader(validZlib, 999999) == false, "ValidateZlibHeader rejects mismatched checksum")
+check(ns.ValidateZlibHeader(string.char(0x78, 0xbb) .. "payload" .. makeTrailer(1), 1) == false, "ValidateZlibHeader rejects preset-dict flag")
+check(ns.ValidateZlibHeader("short", 1) == false, "ValidateZlibHeader rejects too-short stream")
+
+-- SplitNullDelimited
+local splitYields = 0
+local splitParts = ns.SplitNullDelimited("\0guide1\0\0guide2\0guide3\0", function() splitYields = splitYields + 1 end, 1)
+check(#splitParts == 3 and splitParts[1] == "guide1" and splitParts[2] == "guide2" and splitParts[3] == "guide3" and splitYields == 3,
+    "SplitNullDelimited skips empty segments and fires yield callback")
+
 print(string.format("unit tests OK (%d assertions)", passed))

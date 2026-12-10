@@ -61,6 +61,7 @@ local function makeFontString()
     function fs:SetPoint(...) end
     function fs:Show() self._shown = true end
     function fs:Hide() self._shown = false end
+    function fs:SetShown(v) self._shown = v == true end
     function fs:IsShown() return self._shown end
     return fs
 end
@@ -81,7 +82,11 @@ local function makeFrame(ftype, name, parent, template)
         _events = {},
         _attrs = {},
         _points = {},
+        _children = {},
     }
+    if parent and type(parent._children) == "table" then
+        parent._children[#parent._children + 1] = f
+    end
     if name then
         _G[name] = f
     end
@@ -103,6 +108,9 @@ local function makeFrame(ftype, name, parent, template)
     function f:SetFrameStrata(s) self._strata = s end
     function f:SetFrameLevel(l) self._level = l end
     function f:GetFrameLevel() return self._level or 1 end
+    function f:SetToplevel(v) self._toplevel = v end
+    function f:Raise() self._raised = (self._raised or 0) + 1 end
+    function f:GetChildren() return unpack(self._children) end
     function f:SetClampedToScreen(v) self._clamped = v end
     function f:SetClipsChildren(v) self._clips = v end
     function f:SetMovable(v) self._movable = v end
@@ -146,6 +154,11 @@ local function makeFrame(ftype, name, parent, template)
     -- EditBox / Slider / Cooldown extras
     function f:SetAutoFocus() end
     function f:ClearFocus() end
+    function f:SetMultiLine(v) self._multiline = v end
+    function f:SetMaxBytes(n) self._maxBytes = n end
+    function f:SetCountInvisibleLetters(v) self._countInvis = v end
+    function f:HighlightText() end
+    function f:SetCursorPosition() end
     function f:SetFont(p, sz, fl) self._font, self._fontSize, self._fontFlags = p, sz, fl end
     function f:GetFont() return self._font, self._fontSize, self._fontFlags end
     function f:SetTextColor(r, g, b, a) self._textColor = { r, g, b, a } end
@@ -520,10 +533,19 @@ local tocFiles = {}
 for line in io.lines("BestedXP.toc") do
     local trimmed = line:match("^%s*(.-)%s*$")
     if trimmed ~= "" and not trimmed:match("^#") then
-        tocFiles[#tocFiles + 1] = trimmed:gsub("\\", "/")
+        local path = trimmed:gsub("\\", "/")
+        if path == "StagedImport.lua" then
+            local probe = io.open(path, "r")
+            if probe then
+                probe:close()
+                tocFiles[#tocFiles + 1] = path
+            end
+        else
+            tocFiles[#tocFiles + 1] = path
+        end
     end
 end
-check(#tocFiles == 9, "BestedXP.toc lists 9 Lua files")
+check(#tocFiles >= 10, "BestedXP.toc lists all 10 core Lua files")
 
 for i = 1, #tocFiles do
     local chunk = assert(loadfile(tocFiles[i]))
@@ -982,5 +1004,228 @@ bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
 tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
 check(ns.Killer.IsDebugPartyActive() == false and bCnt == 0 and pillCnt == 0 and tabCnt == 0,
     "Toggling /bxp testparty off clears all debug party UI")
+
+-- 10. Verify Non-Blocking Guide Importer Wrapper -----------------------------
+local simClockMs = 1000
+_G.debugprofilestop = function()
+    simClockMs = simClockMs + 4 -- advance 4ms per call to trigger multi-frame coroutine yielding
+    return simClockMs
+end
+
+-- Simple deterministic base64 encoder/decoder + mock zlib wrapper for smoke test
+local b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local b64lookup = {}
+for idx = 1, #b64chars do b64lookup[b64chars:sub(idx, idx)] = idx - 1 end
+local function b64encode(data)
+    local out = {}
+    for i = 1, #data, 3 do
+        local a, b, c = data:byte(i, i + 2)
+        local n = a * 65536 + (b or 0) * 256 + (c or 0)
+        local c1 = math.floor(n / 262144) % 64
+        local c2 = math.floor(n / 4096) % 64
+        local c3 = math.floor(n / 64) % 64
+        local c4 = n % 64
+        out[#out + 1] = b64chars:sub(c1 + 1, c1 + 1)
+            .. b64chars:sub(c2 + 1, c2 + 1)
+            .. (b and b64chars:sub(c3 + 1, c3 + 1) or "=")
+            .. (c and b64chars:sub(c4 + 1, c4 + 1) or "=")
+    end
+    return table.concat(out)
+end
+local function b64decode(str)
+    local out = {}
+    str = str:gsub("[^A-Za-z0-9%+%/%=]", "")
+    for i = 1, #str, 4 do
+        local a = b64lookup[str:sub(i, i)] or 0
+        local b = b64lookup[str:sub(i + 1, i + 1)] or 0
+        local ch3, ch4 = str:sub(i + 2, i + 2), str:sub(i + 3, i + 3)
+        local c = b64lookup[ch3] or 0
+        local d = b64lookup[ch4] or 0
+        local n = a * 262144 + b * 4096 + c * 64 + d
+        out[#out + 1] = string.char(math.floor(n / 65536) % 256)
+        if ch3 ~= "=" then out[#out + 1] = string.char(math.floor(n / 256) % 256) end
+        if ch4 ~= "=" then out[#out + 1] = string.char(n % 256) end
+    end
+    return table.concat(out)
+end
+
+local mockKeyS = {}
+for i = 0, 255 do mockKeyS[i] = (i * 13 + 7) % 256 end
+
+_G.C_EncodingUtil = {
+    DecodeBase64 = function(s) return b64decode(s) end,
+    DecompressString = function(compressed, method)
+        check(method == 1, "DecompressString called with Zlib method 1")
+        -- Strip 2-byte zlib header & 4-byte Adler-32 trailer (identity mock payload)
+        return compressed:sub(3, -5)
+    end,
+}
+
+mockRXP.version = 40000
+mockRXP.db = { profile = { guides = {} } }
+mockRXP.settings = { profile = {} }
+mockRXP.emptyGuide = { empty = true, steps = {} }
+mockRXP.ReadCacheData = function(mode)
+    if mode == "buffer" then return mockKeyS end
+    return "12345"
+end
+local importedMockCount = 0
+mockRXP.ImportGuide = function(guideText)
+    importedMockCount = importedMockCount + 1
+    local name = guideText:match("#name%s+([^\n]+)") or ("Imported " .. importedMockCount)
+    local group = guideText:match("#group%s+([^\n]+)") or "Forever Leveling"
+    local key = group .. "||" .. name
+    local g = {
+        name = name,
+        displayname = name,
+        group = group,
+        key = group .. "||" .. name,
+        version = 1,
+        imported = true,
+        steps = { { index = 1, elements = { { text = "Step 1" } } } },
+    }
+    -- Use standard RXP 3-part key format (group|subgroup|name)
+    g.key = group .. "||" .. name
+    mockRXP.guides[key] = g
+    mockRXP.db.profile.guides[g.key .. "|" .. importedMockCount] = { key = g.key, cache = true }
+    return g
+end
+
+local function buildEncodedImport(guideTexts, hashOverride)
+    local joined = table.concat(guideTexts, "\0")
+    local h = hashOverride or ns.Adler32Chunked(joined)
+    local u = h % 4294967296
+    local trailer = string.char(
+        math.floor(u / 0x1000000) % 256,
+        math.floor(u / 0x10000) % 256,
+        math.floor(u / 0x100) % 256,
+        u % 256
+    )
+    local zlibMock = string.char(0x78, 0x9c) .. joined .. trailer
+    local encrypted = ns.RC4DecryptChunked(zlibMock, mockKeyS)
+    local b64 = b64encode(encrypted)
+    return string.format("%d|%d:%s%%|40000", #guideTexts, h, b64)
+end
+
+-- Idle worker must have zero OnUpdate
+check(ns.Importer.IsWorkerTicking() == false and ns.Importer.IsImporting() == false,
+    "Importer worker has zero steady-state OnUpdate when idle")
+
+-- /bxp import opens globally-named EllesmereUI importer window
+_G.SlashCmdList["BESTEDXP"]("import")
+check(_G.BestedXPImporter ~= nil and _G.BestedXPImporter:IsShown() == true,
+    "/bxp import opens BestedXPImporter window")
+
+-- Simulate fast chunked paste via OnEditFocusGained -> OnChar -> OnUpdate flush
+local sampleEncoded = buildEncodedImport({
+    "#group Forever Leveling\n#name 01-06 Northshire",
+    "#group Forever Leveling\n#name 06-11 Elwynn Forest",
+    "#group Forever Leveling\n#name 11-14 Westfall",
+    "#group Forever Leveling\n#name 14-18 Redridge",
+    "#group Forever Leveling\n#name 18-22 Duskwood",
+})
+local eb = ns.Importer.GetPasteEditBox()
+check(eb ~= nil, "Importer created paste EditBox")
+eb:GetScript("OnEditFocusGained")(eb)
+check(eb._maxBytes == 1, "Paste EditBox sets MaxBytes=1 on focus to avoid WoW glyph layout freeze")
+local onChar = eb:GetScript("OnChar")
+for idx = 1, #sampleEncoded do
+    onChar(eb, sampleEncoded:sub(idx, idx))
+end
+local pasteUpd = eb:GetScript("OnUpdate")
+check(type(pasteUpd) == "function", "OnChar attaches temporary paste-completion OnUpdate")
+pasteUpd(eb) -- frame 1: seq changed
+pasteUpd(eb) -- frame 2: idle 1
+pasteUpd(eb) -- frame 3: idle 2 -> flushes & detaches OnUpdate
+check(eb:GetScript("OnUpdate") == nil, "Paste EditBox detaches OnUpdate immediately after paste flush")
+check(#eb:GetText() <= 123, "Paste EditBox displays truncated preview instead of full megabyte string")
+
+-- Run non-blocking coroutine import across frames
+local okStart = ns.Importer.StartImport()
+check(okStart == true and ns.Importer.IsImporting() == true and ns.Importer.IsWorkerTicking() == true,
+    "Importer.StartImport launches non-blocking worker coroutine")
+local worker = ns.Importer.GetWorkerFrame()
+local frames = 0
+while ns.Importer.IsImporting() and frames < 200 do
+    frames = frames + 1
+    worker:GetScript("OnUpdate")(worker)
+end
+flushTimers()
+local impState, impFrac, impMsg = ns.Importer.GetStatus()
+check(impState == "done" and impFrac == 1 and ns.Importer.IsWorkerTicking() == false,
+    "Importer completes smoothly across multiple frames and detaches OnUpdate (" .. tostring(impMsg) .. ")")
+check(frames >= 2, "Importer yielded across multiple frames (" .. tostring(frames) .. " frames)")
+local importedList = ns.Importer.ListImportedGuides()
+check(#importedList == 5, "All 5 imported guides registered and listed (" .. tostring(#importedList) .. ")")
+
+-- Account mismatch rejected cleanly before decompression
+local badEncoded = buildEncodedImport({ "#group Bad\n#name WrongAcct" }, 12345)
+-- Corrupt the hash in the envelope so trailer doesn't match
+local mismatchEncoded = badEncoded:gsub("^1|12345:", "1|99999:")
+check(ns.Importer.StartImport(mismatchEncoded) == true, "Starts mismatch validation")
+frames = 0
+while ns.Importer.IsImporting() and frames < 50 do
+    frames = frames + 1
+    worker:GetScript("OnUpdate")(worker)
+end
+local badState, _, badMsg = ns.Importer.GetStatus()
+check(badState == "error" and badMsg:find("Account mismatch", 1, true) ~= nil and ns.Importer.IsWorkerTicking() == false,
+    "Account mismatch caught cleanly and worker OnUpdate detached")
+
+-- Delete single imported guide cleans both rxp.guides and rxp.db.profile.guides
+local delKey = importedList[1].key
+check(ns.Importer.DeleteImportedGuide(delKey) == true, "DeleteImportedGuide removes single guide")
+check(#ns.Importer.ListImportedGuides() == 4, "4 imported guides remain after deleting 1")
+
+-- Purge all imported guides
+check(ns.Importer.PurgeImportedGuides() == true, "PurgeImportedGuides clears all imported guides")
+check(#ns.Importer.ListImportedGuides() == 0, "0 imported guides remain after purge")
+
+-- Staged file import (ns.STAGED_IMPORT) runs once and deduplicates on reload
+ns.STAGED_IMPORT = sampleEncoded
+check(ns.Importer.CheckPendingImport() == true, "CheckPendingImport consumes ns.STAGED_IMPORT")
+check(ns.STAGED_IMPORT == nil, "ns.STAGED_IMPORT cleared immediately from memory")
+frames = 0
+while ns.Importer.IsImporting() and frames < 200 do
+    frames = frames + 1
+    worker:GetScript("OnUpdate")(worker)
+end
+flushTimers()
+check(#ns.Importer.ListImportedGuides() == 5 and type(BestedXPDB.lastStagedImportSig) == "string",
+    "Staged file import completed and recorded deduplication signature")
+ns.STAGED_IMPORT = sampleEncoded
+check(ns.Importer.CheckPendingImport() == false and ns.Importer.IsWorkerTicking() == false,
+    "Duplicate staged file ignored on subsequent reload")
+
+-- 11. Regression: Killer.ListGuides skips RXP guideList metadata keys (names_, weight_, sorted_)
+mockRXP.guideList["*RestedXP Forever Guide (H)"] = {
+    names_ = { { name = "01-06 Durotar", group = "RestedXP Forever Guide (H)" } },
+    weight_ = 1,
+    sorted_ = true,
+    ["01-06 Northshire"] = "Forever Leveling||01-06 Northshire",
+}
+local listedGuides = ns.Killer.ListGuides()
+local foundNamesMeta = false
+for i = 1, #listedGuides do
+    if listedGuides[i].name == "names_" or listedGuides[i].displayName == "names_" then
+        foundNamesMeta = true
+    end
+end
+check(foundNamesMeta == false, "Killer.ListGuides never exposes RXP internal names_ metadata as a guide")
+
+-- 12. Regression: W.Window raises Z-order and syncs bgFrame levels on Show
+ns.Settings.Open()
+local settingsLvl = _G.BestedXPSettings:GetFrameLevel()
+check(_G.BestedXPSettings._toplevel == true and _G.BestedXPSettings.bgFrame:GetFrameLevel() == settingsLvl,
+    "BestedXPSettings is toplevel with synced bgFrame level")
+_G.BestedXPGuidePicker:Hide()
+ns.Card.ToggleGuidePicker()
+local pickerLvl = _G.BestedXPGuidePicker:GetFrameLevel()
+check(pickerLvl > settingsLvl and _G.BestedXPGuidePicker.bgFrame:GetFrameLevel() == pickerLvl,
+    "Opening Select Guide raises it cleanly above BestedXPSettings with synced bgFrame")
+ns.Importer.Open()
+local impLvl = _G.BestedXPImporter:GetFrameLevel()
+check(impLvl > pickerLvl and _G.BestedXPImporter.bgFrame:GetFrameLevel() == impLvl,
+    "Opening Importer raises it cleanly above Select Guide with synced bgFrame")
 
 print(string.format("smoke tests OK (%d assertions)", passed))

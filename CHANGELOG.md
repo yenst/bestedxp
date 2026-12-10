@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.3.0
+
+- Added a non-blocking, EllesmereUI-styled **Guide Importer** (`Importer.lua`, `/bxp import`, Step Card header icon button, and buttons in **Select Guide** & **Settings**):
+  - **Chunked paste capture:** Inlined `OnChar` buffer flushes 4,096-character chunks (`~64 KB` peak scratch table) with zero `GetTime()` calls or `#t` lookups, eliminating mid-paste GC stalls on multi-megabyte guide strings.
+  - **Smooth time-budgeted background import (`~7 ms/frame`):** Allocation-lean chunked RC4 decryption, early zlib header/checksum validation, yield-friendly Adler-32 verification, and time-budgeted `RXPGuides.ImportGuide` loading without per-guide AceGUI dropdown rebuilds. Zero steady-state `OnUpdate` when idle.
+  - **Clean grouped imported-guides manager:** Searchable grouped list with per-guide removal (cleaning both `rxp.guides` and `rxp.db.profile.guides`), 2-click **Purge**, **Cancel**, and **Reload** controls.
+  - **Optional 0 ms-paste file helper (`tools/import.sh`):** Stages downloaded guide files into gitignored `StagedImport.lua` for instant `/reload` background import with automatic deduplication.
+- Fixed phantom `names_` entries appearing in **Select Guide** by skipping RestedXP internal `*_` metadata keys in `rxp.guideList` and resolving string guide references cleanly.
+- Fixed Z-order bleed-through between overlapping BestedXP windows (**Settings**, **Select Guide**, **Import Guides**) by making `W.Window` toplevel with dynamic frame-level raising and recursive `bgFrame` level syncing.
+
 ## v0.2.1
 
 - Fixed party step-number desync across different classes (e.g. Druid Step 77 vs. Priest Step 80):

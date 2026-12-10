@@ -1505,10 +1505,15 @@ function Killer.ListGuides()
         for groupName, groupTbl in pairs(rxp.guideList) do
             if type(groupTbl) == "table" then
                 for guideName, entry in pairs(groupTbl) do
-                    if type(entry) == "table" then
-                        if not entry.group then entry.group = groupName end
-                        if not entry.name then entry.name = guideName end
-                        pushGuide(entry)
+                    -- Skip RXP internal metadata keys (names_, weight_, sorted_, etc.)
+                    if type(guideName) == "string" and guideName:sub(-1) ~= "_" then
+                        if type(entry) == "string" and type(rxp.guides) == "table" then
+                            pushGuide(rxp.guides[entry])
+                        elseif type(entry) == "table" and (type(entry.name) == "string" or type(entry.key) == "string" or type(entry.steps) == "table") then
+                            if not entry.group then entry.group = groupName end
+                            if not entry.name then entry.name = guideName end
+                            pushGuide(entry)
+                        end
                     end
                 end
             end

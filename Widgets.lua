@@ -14,6 +14,7 @@ W.EUI_ICONS = {
     prev = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-left.png",
     next = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-right.png",
     guides = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-directions.png",
+    import = "Interface\\AddOns\\EllesmereUI\\media\\icons\\import.png",
     collapse = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-up3.png",
     expand = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-down3.png",
     close = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png",
@@ -223,7 +224,7 @@ function W.Panel(parent, styleOrBg, borderColor, frameName)
 
     local spec = type(styleOrBg) == "string" and PANEL_STYLES[styleOrBg] or nil
     local S = Theme.skin
-    if S and spec and spec.eui and not borderColor then
+    if S and type(S.Panel) == "function" and spec and spec.eui and not borderColor then
         S.Panel(bgFrame, spec.eui)
     else
         local fill = (spec and Theme[spec.bg])
@@ -701,11 +702,51 @@ function W.ApplyUnitPortrait(iconTex, initialFs, member)
     return r, g, b
 end
 
+local topWindowLevel = 100
+
+local function syncBgLevels(frame)
+    if not frame then
+        return
+    end
+    if frame.bgFrame and frame.GetFrameLevel and frame.bgFrame.SetFrameLevel then
+        frame.bgFrame:SetFrameLevel(frame:GetFrameLevel() or 0)
+    end
+    if type(frame.GetChildren) == "function" then
+        local children = { frame:GetChildren() }
+        for i = 1, #children do
+            local child = children[i]
+            if child ~= frame.bgFrame then
+                syncBgLevels(child)
+            end
+        end
+    end
+end
+
+local function bringWindowToFront(win)
+    if not win then
+        return
+    end
+    topWindowLevel = topWindowLevel + 20
+    if topWindowLevel > 9000 then
+        topWindowLevel = 100
+    end
+    if win.SetFrameLevel then
+        win:SetFrameLevel(topWindowLevel)
+    end
+    syncBgLevels(win)
+    if win.Raise then
+        win:Raise()
+    end
+end
+
 -- Builds a clean flat window shell with header bar, title, close button, and drag-move.
 function W.Window(name, width, height, titleText)
     local win = W.Panel(UIParent, Theme.bg, Theme.border, name)
     win:SetSize(width, height)
     win:SetFrameStrata("DIALOG")
+    if win.SetToplevel then
+        win:SetToplevel(true)
+    end
     win:SetClampedToScreen(true)
     win:SetMovable(true)
     win:EnableMouse(true)
@@ -717,8 +758,16 @@ function W.Window(name, width, height, titleText)
     header.bg = makeSolid(header, "BACKGROUND", Theme.barBg, -2)
     header:EnableMouse(true)
     header:RegisterForDrag("LeftButton")
-    header:SetScript("OnDragStart", function() win:StartMoving() end)
+    header:SetScript("OnMouseDown", function() bringWindowToFront(win) end)
+    header:SetScript("OnDragStart", function()
+        bringWindowToFront(win)
+        win:StartMoving()
+    end)
     header:SetScript("OnDragStop", function() win:StopMovingOrSizing() end)
+
+    win:HookScript("OnShow", function(self) bringWindowToFront(self) end)
+    win:HookScript("OnMouseDown", function(self) bringWindowToFront(self) end)
+    win.BringToFront = bringWindowToFront
 
     local logo = header:CreateTexture(nil, "ARTWORK")
     logo:SetSize(16, 16)

@@ -2,6 +2,7 @@ local _, ns = ...
 
 local Theme = ns.Theme
 local Killer = ns.Killer
+local Importer = ns.Importer
 local Card = ns.Card
 local Items = ns.Items
 local Arrow = ns.Arrow
@@ -115,7 +116,7 @@ function ns.PrintDebug()
 end
 
 local function printHelp()
-    ns.Print("Commands: /bxp bench | perf | debug | settings | guides | party [minimal|tabs] | testparty | next | prev | skip | min | show | hide | lock | reset")
+    ns.Print("Commands: /bxp bench | perf | debug | settings | guides | import | party [minimal|tabs] | testparty | next | prev | skip | min | show | hide | lock | reset")
 end
 
 local function handleSlash(msg)
@@ -128,6 +129,10 @@ local function handleSlash(msg)
         SettingsUI.Toggle()
     elseif cmd == "guides" or cmd == "guide" then
         Card.ToggleGuidePicker()
+    elseif cmd == "import" or cmd == "importer" then
+        if Importer then
+            Importer.Toggle()
+        end
     elseif cmd == "party" then
         local nextMode
         if arg == "minimal" or arg == "tabs" then
@@ -237,11 +242,20 @@ events:SetScript("OnEvent", function(_, event, arg1)
         bootstrap()
         Killer.SetInWorld(true)
         Killer.Attach()
+        local hasPending = (type(ns.STAGED_IMPORT) == "string" and ns.STAGED_IMPORT ~= "")
+            or (ns.db and type(ns.db.pendingImport) == "string" and ns.db.pendingImport ~= "")
         if C_Timer and C_Timer.After then
             -- Re-enforce after RXP's delayed 2s default-guide load timer.
             C_Timer.After(1.5, function()
                 Killer.Attach()
             end)
+            if Importer and hasPending then
+                C_Timer.After(0.5, function()
+                    Importer.CheckPendingImport()
+                end)
+            end
+        elseif Importer and hasPending then
+            Importer.CheckPendingImport()
         end
     elseif event == "PLAYER_LEAVING_WORLD" then
         Killer.SetInWorld(false)

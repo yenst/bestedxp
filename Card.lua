@@ -28,7 +28,7 @@ local BODY_PAD_Y = 6
 local SCROLL_STEP = 28
 
 local frame
-local header, titleText, stepBadge, prevBtn, nextBtn, guideBtn, minBtn
+local header, titleText, stepBadge, prevBtn, nextBtn, guideBtn, importBtn, minBtn
 local headerLine, accentBar
 local partyTabBar, partyTabLine, partyGuideSubText
 local sideFrame, sideHeader, sideAccentBar, sideHeaderLine, sideIconBg, sideIcon, sideInitial, sideTitle, sideDockBtn, sideCloseBtn
@@ -1268,7 +1268,15 @@ local function ensureGuidePopup()
     local searchWrap = W.Panel(guidePopup, "input")
     searchWrap:SetHeight(24)
     searchWrap:SetPoint("TOPLEFT", guidePopup.header, "BOTTOMLEFT", 8, -8)
-    searchWrap:SetPoint("TOPRIGHT", guidePopup.header, "BOTTOMRIGHT", -8, -8)
+    searchWrap:SetPoint("TOPRIGHT", guidePopup.header, "BOTTOMRIGHT", -76, -8)
+
+    local importGuideBtn = W.Button(guidePopup, "Import", 62, 24, function()
+        guidePopup:Hide()
+        if ns.Importer then
+            ns.Importer.Open()
+        end
+    end)
+    importGuideBtn:SetPoint("LEFT", searchWrap, "RIGHT", 6, 0)
 
     local searchHint = W.Text(searchWrap, 11, Theme.dim)
     searchHint:SetPoint("LEFT", 7, 0)
@@ -2762,8 +2770,16 @@ function Card.Init()
     minBtn:SetPoint("RIGHT", -5, 0)
     attachHeaderTooltip(minBtn, "Collapse / Expand")
 
+    importBtn = W.IconButton(header, W.EUI_ICONS.import, "I", 18, 11, function()
+        if ns.Importer then
+            ns.Importer.Toggle()
+        end
+    end)
+    importBtn:SetPoint("RIGHT", minBtn, "LEFT", -2, 0)
+    attachHeaderTooltip(importBtn, "Import Guides")
+
     guideBtn = W.IconButton(header, W.EUI_ICONS.guides, "G", 18, 12, function() Card.ToggleGuidePicker() end)
-    guideBtn:SetPoint("RIGHT", minBtn, "LEFT", -2, 0)
+    guideBtn:SetPoint("RIGHT", importBtn, "LEFT", -2, 0)
     attachHeaderTooltip(guideBtn, "Select Guide")
 
     nextBtn = W.IconButton(header, W.EUI_ICONS.next, ">", 18, 10, function(_, button)
@@ -2869,6 +2885,10 @@ function Card.Init()
     Killer.On("guides", function()
         scrollOffset = 0
         Card.Refresh()
+        if guidePopup and guidePopup:IsShown() then
+            cachedGuides = Killer.ListGuides()
+            refreshGuidePopup()
+        end
     end)
     Killer.On("party", function()
         Card.Refresh()

@@ -10,6 +10,7 @@ ignore:
   - CURSEFORGE.md
   - CHANGELOG.md
   - dist
+  - StagedImport.lua
 
 manual-changelog:
   filename: CHANGELOG.md

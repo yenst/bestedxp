@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.ADDON = ADDON
 ns.TITLE = "BestedXP"
-ns.VERSION = "0.2.1"
+ns.VERSION = "0.3.0"
 
 ns.CARD_MIN_WIDTH = 220
 ns.CARD_MAX_WIDTH = 520
@@ -664,6 +664,336 @@ function ns.PartitionPartyMembers(members, memberCount, currentGuide, currentSte
     for i = topCount + 1, #outTop do outTop[i] = nil end
     for i = sameCount + 1, #outSame do outSame[i] = nil end
     return topCount, sameCount
+end
+
+-- Guide Importer pure-Lua helpers (zero WoW UI dependencies) ----------------
+
+local CHAR_MAP = {}
+for b = 0, 255 do
+    CHAR_MAP[b] = string.char(b)
+end
+
+local bxorByte
+if type(_G.bit) == "table" and type(_G.bit.bxor) == "function" then
+    bxorByte = _G.bit.bxor
+else
+    -- Pure Lua 5.1 4-bit nibble XOR lookup fallback (for standalone tests).
+    local NIBBLE_XOR = {}
+    for a = 0, 15 do
+        local row = {}
+        for b = 0, 15 do
+            local x, y, r, bitVal = a, b, 0, 1
+            for _ = 1, 4 do
+                local xa = x % 2
+                local xb = y % 2
+                if xa ~= xb then
+                    r = r + bitVal
+                end
+                x = (x - xa) / 2
+                y = (y - xb) / 2
+                bitVal = bitVal * 2
+            end
+            row[b] = r
+        end
+        NIBBLE_XOR[a] = row
+    end
+    bxorByte = function(a, b)
+        local alo = a % 16
+        local blo = b % 16
+        local ahi = (a - alo) / 16
+        local bhi = (b - blo) / 16
+        return NIBBLE_XOR[ahi][bhi] * 16 + NIBBLE_XOR[alo][blo]
+    end
+end
+
+-- Chunked paste buffer for OnChar capture: keeps scratch table bounded to
+-- `chunkSize` entries (~64 KB) instead of growing a 1M+ entry array.
+function ns.CreatePasteBuffer(chunkSize)
+    local limit = (type(chunkSize) == "number" and chunkSize >= 64) and math.floor(chunkSize) or 4096
+    local buf = {}
+    local n = 0
+    local chunks = {}
+    local cn = 0
+    local totalBytes = 0
+    local concat = table.concat
+
+    local pb = {}
+    function pb:Push(char)
+        if type(char) ~= "string" or char == "" then
+            return
+        end
+        n = n + 1
+        buf[n] = char
+        totalBytes = totalBytes + #char
+        if n >= limit then
+            cn = cn + 1
+            chunks[cn] = concat(buf, "", 1, n)
+            n = 0
+        end
+    end
+
+    function pb:Length()
+        return totalBytes
+    end
+
+    function pb:Reset()
+        for i = 1, n do buf[i] = nil end
+        for i = 1, cn do chunks[i] = nil end
+        n = 0
+        cn = 0
+        totalBytes = 0
+    end
+
+    function pb:Flush()
+        if n > 0 then
+            cn = cn + 1
+            chunks[cn] = concat(buf, "", 1, n)
+            for i = 1, n do buf[i] = nil end
+            n = 0
+        end
+        local result = cn > 0 and concat(chunks, "", 1, cn) or ""
+        for i = 1, cn do chunks[i] = nil end
+        cn = 0
+        totalBytes = 0
+        return result
+    end
+
+    return pb
+end
+
+-- Validates and trims an encoded RestedXP guide import string envelope.
+function ns.ParseImportEnvelope(raw, rxpVersion)
+    if type(raw) ~= "string" or raw == "" then
+        return nil, "Incomplete or invalid encoded string"
+    end
+    local str = raw:gsub("^%D+", ""):gsub("%D+$", "")
+    local nGuides = tonumber(str:match("^(%d+)|"))
+    local validHash = str:match("|(%-?%d+):")
+    local baseVersion = tonumber(str:match("|(%d+)$"))
+    if not nGuides or not validHash or not baseVersion then
+        return nil, "Incomplete or invalid encoded string"
+    end
+    if type(rxpVersion) == "number" and baseVersion < rxpVersion then
+        return nil, string.format("Incompatible guide, for %d version vs %d", baseVersion, rxpVersion)
+    end
+    return str, nGuides, baseVersion
+end
+
+-- Extracts encoded segments (`<hash><mode><base64>%`) from an import string.
+function ns.ExtractImportSegments(str)
+    local out = {}
+    if type(str) ~= "string" or str == "" then
+        return out
+    end
+    local n = 0
+    for hash, mode, content in str:gmatch("(%-?%d+)(%D)([A-Za-z0-9%+%/%=]+)%%") do
+        n = n + 1
+        out[n] = {
+            hash = tonumber(hash),
+            mode = string.byte(mode),
+            content = content,
+        }
+    end
+    return out
+end
+
+-- Allocation-lean, yield-friendly RC4 decryption matching RXP's CheckDataIntegrity.
+-- Does not mutate `keyS` (0..255 table from rxp.ReadCacheData("buffer")).
+function ns.RC4DecryptChunked(decoded, keyS, yieldFn, chunkSize)
+    if type(decoded) ~= "string" or type(keyS) ~= "table" then
+        return nil
+    end
+    local S = {}
+    for k = 0, 255 do
+        S[k] = keyS[k]
+    end
+    local total = #decoded
+    if total == 0 then
+        return ""
+    end
+    local step = (type(chunkSize) == "number" and chunkSize >= 64) and math.floor(chunkSize) or 4096
+    local strbyte = string.byte
+    local concat = table.concat
+    local charMap = CHAR_MAP
+    local xor = bxorByte
+
+    local chunks = {}
+    local cn = 0
+    local out = {}
+    local i, j = 0, 0
+
+    for chunkStart = 1, total, step do
+        local chunkEnd = chunkStart + step - 1
+        if chunkEnd > total then
+            chunkEnd = total
+        end
+        local oi = 0
+        local k = chunkStart
+        local limit8 = chunkEnd - 7
+        while k <= limit8 do
+            local b1, b2, b3, b4, b5, b6, b7, b8 = strbyte(decoded, k, k + 7)
+            local si, sj, idx
+
+            i = i + 1; if i == 256 then i = 0 end
+            si = S[i]; j = j + si; if j >= 256 then j = j - 256 end
+            sj = S[j]; S[i], S[j] = sj, si
+            idx = si + sj; if idx >= 256 then idx = idx - 256 end
+            out[oi + 1] = charMap[xor(b1, S[idx])]
+
+            i = i + 1; if i == 256 then i = 0 end
+            si = S[i]; j = j + si; if j >= 256 then j = j - 256 end
+            sj = S[j]; S[i], S[j] = sj, si
+            idx = si + sj; if idx >= 256 then idx = idx - 256 end
+            out[oi + 2] = charMap[xor(b2, S[idx])]
+
+            i = i + 1; if i == 256 then i = 0 end
+            si = S[i]; j = j + si; if j >= 256 then j = j - 256 end
+            sj = S[j]; S[i], S[j] = sj, si
+            idx = si + sj; if idx >= 256 then idx = idx - 256 end
+            out[oi + 3] = charMap[xor(b3, S[idx])]
+
+            i = i + 1; if i == 256 then i = 0 end
+            si = S[i]; j = j + si; if j >= 256 then j = j - 256 end
+            sj = S[j]; S[i], S[j] = sj, si
+            idx = si + sj; if idx >= 256 then idx = idx - 256 end
+            out[oi + 4] = charMap[xor(b4, S[idx])]
+
+            i = i + 1; if i == 256 then i = 0 end
+            si = S[i]; j = j + si; if j >= 256 then j = j - 256 end
+            sj = S[j]; S[i], S[j] = sj, si
+            idx = si + sj; if idx >= 256 then idx = idx - 256 end
+            out[oi + 5] = charMap[xor(b5, S[idx])]
+
+            i = i + 1; if i == 256 then i = 0 end
+            si = S[i]; j = j + si; if j >= 256 then j = j - 256 end
+            sj = S[j]; S[i], S[j] = sj, si
+            idx = si + sj; if idx >= 256 then idx = idx - 256 end
+            out[oi + 6] = charMap[xor(b6, S[idx])]
+
+            i = i + 1; if i == 256 then i = 0 end
+            si = S[i]; j = j + si; if j >= 256 then j = j - 256 end
+            sj = S[j]; S[i], S[j] = sj, si
+            idx = si + sj; if idx >= 256 then idx = idx - 256 end
+            out[oi + 7] = charMap[xor(b7, S[idx])]
+
+            i = i + 1; if i == 256 then i = 0 end
+            si = S[i]; j = j + si; if j >= 256 then j = j - 256 end
+            sj = S[j]; S[i], S[j] = sj, si
+            idx = si + sj; if idx >= 256 then idx = idx - 256 end
+            out[oi + 8] = charMap[xor(b8, S[idx])]
+
+            oi = oi + 8
+            k = k + 8
+        end
+        while k <= chunkEnd do
+            i = i + 1; if i == 256 then i = 0 end
+            local si = S[i]
+            j = j + si; if j >= 256 then j = j - 256 end
+            local sj = S[j]
+            S[i], S[j] = sj, si
+            local idx = si + sj; if idx >= 256 then idx = idx - 256 end
+            oi = oi + 1
+            out[oi] = charMap[xor(strbyte(decoded, k), S[idx])]
+            k = k + 1
+        end
+        cn = cn + 1
+        chunks[cn] = concat(out, "", 1, oi)
+        if yieldFn then
+            yieldFn(chunkEnd, total)
+        end
+    end
+    return concat(chunks, "", 1, cn)
+end
+
+-- Validates a zlib stream header and Adler-32 trailer against expected hash
+-- before decompressing (catches account mismatches early).
+function ns.ValidateZlibHeader(compressed, expectedHash)
+    if type(compressed) ~= "string" or type(expectedHash) ~= "number" then
+        return false, "Account mismatch, import string does not apply to current account"
+    end
+    local len = #compressed
+    if len < 8 then
+        return false, "Account mismatch, import string does not apply to current account"
+    end
+    local cmf, flg = string.byte(compressed, 1, 2)
+    local b1, b2, b3, b4 = string.byte(compressed, len - 3, len)
+    local checksum = b1 * 0x1000000 + b2 * 0x10000 + b3 * 0x100 + b4
+    local hasPresetDict = (math.floor(flg / 32) % 2) ~= 0
+    if (cmf % 16) ~= 8 or cmf > 0x78 or hasPresetDict
+        or ((cmf * 256 + flg) % 31) ~= 0
+        or checksum ~= (expectedHash % 4294967296)
+    then
+        return false, "Account mismatch, import string does not apply to current account"
+    end
+    return true
+end
+
+-- Yield-friendly Adler-32 checksum matching RXP's addon.A32(str).
+function ns.Adler32Chunked(str, yieldFn, chunkSize)
+    if type(str) ~= "string" then
+        return nil
+    end
+    local length = #str
+    local strbyte = string.byte
+    local step = (type(chunkSize) == "number" and chunkSize >= 256) and math.floor(chunkSize) or 16384
+    local i = 1
+    local a = 1
+    local b = 0
+    local nextYield = step
+
+    while i <= length - 15 do
+        local x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16 =
+            strbyte(str, i, i + 15)
+        b = (b + 16 * a + 16 * x1 + 15 * x2 + 14 * x3 + 13 * x4 + 12 * x5 + 11 * x6
+            + 10 * x7 + 9 * x8 + 8 * x9 + 7 * x10 + 6 * x11 + 5 * x12 + 4 * x13
+            + 3 * x14 + 2 * x15 + x16) % 65521
+        a = (a + x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12
+            + x13 + x14 + x15 + x16) % 65521
+        i = i + 16
+        if yieldFn and i >= nextYield then
+            yieldFn(i - 1, length)
+            nextYield = i + step
+        end
+    end
+    while i <= length do
+        local x = strbyte(str, i)
+        a = (a + x) % 65521
+        b = (b + a) % 65521
+        i = i + 1
+    end
+    return (b * 65536 + a) % 4294967296
+end
+
+-- Plain-search null-byte splitter (faster and yield-friendly replacement for gmatch("[^%z]+")).
+function ns.SplitNullDelimited(str, yieldFn, yieldEvery)
+    local out = {}
+    if type(str) ~= "string" or str == "" then
+        return out
+    end
+    local find = string.find
+    local sub = string.sub
+    local len = #str
+    local pos = 1
+    local count = 0
+    local every = (type(yieldEvery) == "number" and yieldEvery >= 1) and math.floor(yieldEvery) or 32
+
+    while pos <= len do
+        local z = find(str, "\0", pos, true)
+        if not z then
+            count = count + 1
+            out[count] = sub(str, pos, len)
+            break
+        end
+        if z > pos then
+            count = count + 1
+            out[count] = sub(str, pos, z - 1)
+            if yieldFn and (count % every == 0) then
+                yieldFn(z, len)
+            end
+        end
+        pos = z + 1
+    end
+    return out
 end
 
 function ns.Print(msg)

@@ -198,6 +198,13 @@ local function buildGeneralTab(page, colW)
         ns.Card.ToggleGuidePicker()
     end)
     guideBtn:SetPoint("TOPLEFT", page, "TOPLEFT", rightX, ry)
+
+    local importBtn = W.Button(page, "Import Guides", 118, 22, function()
+        if ns.Importer then
+            ns.Importer.Open()
+        end
+    end)
+    importBtn:SetPoint("LEFT", guideBtn, "RIGHT", 8, 0)
     ry = ry - 28
 
     return math.max(-y, -ry)
