@@ -103,6 +103,22 @@ local ordered, cnt = ns.SortActiveSteps({ s32, sHidden, sHideWin, s33, s31 }, {}
 check(cnt == 3 and ordered[1] == s31 and ordered[2] == s32 and ordered[3] == s33,
     "SortActiveSteps sorts ascending (31 -> 32 -> 33) and omits hidetip/hidewindow")
 
+-- 6b. FindAdjacentStep skips sticky, hidewindow, hidetip, and level-gated steps
+local navSteps = {
+    { index = 1 },
+    { index = 2, sticky = true },
+    { index = 3, hidewindow = true },
+    { index = 4, level = 60 },
+    { index = 5 },
+    { index = 6, hidetip = true },
+    { index = 7 },
+}
+check(ns.FindAdjacentStep(navSteps, 7, -1, 50) == 5, "FindAdjacentStep(-1) skips hidetip step 6 and lands on 5")
+check(ns.FindAdjacentStep(navSteps, 5, -1, 50) == 1, "FindAdjacentStep(-1) skips level-gated 4, hidewindow 3, sticky 2 and lands on 1")
+check(ns.FindAdjacentStep(navSteps, 1, 1, 50) == 5, "FindAdjacentStep(+1) skips sticky/hidewindow/level-gated forward to 5")
+check(ns.FindAdjacentStep(navSteps, 5, -1, 60) == 4, "FindAdjacentStep(-1) allows step 4 when player meets level requirement")
+check(ns.FindAdjacentStep(navSteps, 1, -1, 50) == 1, "FindAdjacentStep clamps at step 1")
+
 -- 7. IsUpcomingStepVisible filters empty, hidden, completed, skipped, and high-level steps
 check(ns.IsUpcomingStepVisible({ index = 5, elements = { { text = "Accept Quest" } } }, 10, {}) == true, "normal upcoming step visible")
 check(ns.IsUpcomingStepVisible({ index = 5, level = 20, elements = { { text = "Too high" } } }, 10, {}) == false, "level-gated upcoming step hidden")

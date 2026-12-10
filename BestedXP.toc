@@ -2,7 +2,7 @@
 ## Title: |cff5cc8ffBestedXP|r
 ## Notes: Ultra-lightweight EllesmereUI-styled frontend & runtime module killer for RestedXP Guides.
 ## Author: yenst
-## Version: 0.3.1
+## Version: 0.3.2
 ## X-License: MIT
 ## X-Curse-Project-ID: 1853859
 ## X-Website: https://github.com/yenst/bestedxp

@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.ADDON = ADDON
 ns.TITLE = "BestedXP"
-ns.VERSION = "0.3.1"
+ns.VERSION = "0.3.2"
 
 ns.CARD_MIN_WIDTH = 220
 ns.CARD_MAX_WIDTH = 520
@@ -353,6 +353,32 @@ function ns.SortActiveSteps(activeSteps, out)
         sortOrigIdx[k] = nil
     end
     return out, n
+end
+
+-- Finds the nearest navigable non-sticky, non-hidden, level-eligible step in
+-- direction `delta` (< 0 for Previous, > 0 for Next) so stepping backwards or
+-- forwards doesn't land on a step that RXP's SetStep immediately skips forward.
+function ns.FindAdjacentStep(steps, currentStep, delta, playerLevel)
+    if type(steps) ~= "table" or #steps == 0 then
+        return nil
+    end
+    local total = #steps
+    local cur = clamp(tonumber(currentStep) or 1, 1, total)
+    local dir = (tonumber(delta) or 0) < 0 and -1 or 1
+    local idx = cur + dir
+    while idx >= 1 and idx <= total do
+        local st = steps[idx]
+        if st
+            and not st.sticky
+            and not st.hidewindow
+            and not st.hidetip
+            and not (playerLevel and type(st.level) == "number" and st.level > playerLevel)
+        then
+            return idx
+        end
+        idx = idx + dir
+    end
+    return clamp(cur + dir, 1, total)
 end
 
 -- Converts any WoW anchor point into a top-anchored equivalent (TOPLEFT, TOP,

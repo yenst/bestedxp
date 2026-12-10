@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.2
+
+- Fixed **Previous Step** (`<`) getting stuck on completed, `#sticky`, `#hidewindow`, or `#requires`-gated steps (e.g. stepping back from the final step of completed attunement guides like *Onyxia Attunement*):
+  - Added `ns.FindAdjacentStep` to skip `#sticky`, `#hidewindow`, `#hidetip`, and level-gated steps when stepping backward or forward, and walk past `#requires` bounces when navigating backward.
+  - Clears `step.completed`, `RXPCData.stepSkip`, and manual element `skip` flags on the target step before invoking `rxp.SetStep`, and holds steady on already-completed steps visited via `<` so the headless tick won't auto-bounce forward (automatically releasing the hold on `>`, `Skip`, element toggle, or incomplete steps).
+- Added a clean **"Guide complete."** empty state in the Step Card when on a completed/hidden final step instead of rendering a blank box.
+
 ## v0.3.1
 
 - Removed the optional `StagedImport.lua` entry from `BestedXP.toc` so packaged/CurseForge installs no longer log `LUA_WARNING: BestedXP/BestedXP.toc:24 Error loading BestedXP/StagedImport.lua` (`tools/import.sh` now adds/removes it only when staging a local file).

@@ -65,6 +65,7 @@ end
 local function onGuideLoaded(rxp)
     ns.ClearTextCache()
     lastBroadcastPayload = nil
+    manualHoldStep = nil
     if not isCommsKilled() and rxp and rxp.comms and type(rxp.comms.AnnounceSelf) == "function" then
         pcall(rxp.comms.AnnounceSelf, rxp.comms, "ANNOUNCE")
     end
@@ -397,6 +398,7 @@ local headlessTicker = nil
 local headlessTickCount = 0
 local inHeadlessTick = false
 local lastTickError = nil
+local manualHoldStep = nil
 
 -- Logic-only replacement for BottomFrame.UpdateFrame's WindowUpdate pass:
 -- resolves delayed server quest/item data (requestFromServer) and keepUpdating
@@ -482,14 +484,33 @@ local function runHeadlessBody(rxp)
     elseif rxp.loadNextStep then
         rxp.loadNextStep = false
         rxp.updateBottomFrame = false
-        rxp.questAutoAccept = true
         local cur = (type(rxp.GetGuideProgress) == "function" and rxp.GetGuideProgress()) or 1
+        if manualHoldStep and cur == manualHoldStep then
+            -- User explicitly stepped backward onto an already-completed step;
+            -- hold here instead of bouncing straight back forward.
+            return
+        end
+        manualHoldStep = nil
+        rxp.questAutoAccept = true
         if type(rxp.SetStep) == "function" then
             rxp.SetStep(cur + 1)
         end
     elseif activeQuestUpdate == 0 then
         if rxp.updateSteps and type(rxp.UpdateStepCompletion) == "function" then
-            rxp.UpdateStepCompletion()
+            local cur = (type(rxp.GetGuideProgress) == "function" and rxp.GetGuideProgress()) or 1
+            if manualHoldStep and cur == manualHoldStep then
+                local st = rxp.currentGuide and rxp.currentGuide.steps and rxp.currentGuide.steps[cur]
+                local done, total = ns.StepProgress(st)
+                if total == 0 or done >= total then
+                    rxp.updateSteps = false
+                else
+                    manualHoldStep = nil
+                    rxp.UpdateStepCompletion()
+                end
+            else
+                manualHoldStep = nil
+                rxp.UpdateStepCompletion()
+            end
         elseif rxp.updateStepText then
             rxp.updateStepText = false
             rxp.updateTipWindow = false
@@ -1346,6 +1367,7 @@ function Killer.ToggleElement(element)
     if not (rxp and element) then
         return
     end
+    manualHoldStep = nil
     local nextSkip = not (element.completed or element.skip)
     if nextSkip and type(element.OnComplete) == "function" and not element.skip then
         pcall(element.OnComplete, element)
@@ -1371,28 +1393,95 @@ function Killer.ToggleElement(element)
     Killer.RequestRefresh(true, true, true, false)
 end
 
-function Killer.SetStep(stepIndex)
+local function resetStepForManualVisit(step, stepIndex, clearSkips)
+    if not step then
+        return
+    end
+    step.completed = nil
+    if _G.RXPCData and type(_G.RXPCData.stepSkip) == "table" and stepIndex then
+        _G.RXPCData.stepSkip[stepIndex] = nil
+    end
+    if clearSkips and type(step.elements) == "table" then
+        for i = 1, #step.elements do
+            local el = step.elements[i]
+            if el then
+                el.skip = nil
+            end
+        end
+    end
+end
+
+function Killer.SetStep(stepIndex, holdIfCompleted)
     local rxp = Killer.GetRXP()
     if not (rxp and rxp.currentGuide and rxp.currentGuide.steps) then
         return
     end
-    local total = #rxp.currentGuide.steps
+    local steps = rxp.currentGuide.steps
+    local total = #steps
     if total == 0 then
         return
     end
     local target = ns.Clamp(stepIndex, 1, total)
+    resetStepForManualVisit(steps[target], target, holdIfCompleted == true)
+    if holdIfCompleted then
+        manualHoldStep = target
+    else
+        manualHoldStep = nil
+    end
     if type(rxp.SetStep) == "function" then
         pcall(rxp.SetStep, target)
+    end
+    if holdIfCompleted then
+        rxp.loadNextStep = false
+        local done, checkTotal = ns.StepProgress(steps[target])
+        if checkTotal == 0 or done >= checkTotal then
+            rxp.updateSteps = false
+            manualHoldStep = target
+        else
+            manualHoldStep = nil
+        end
     end
     Killer.RequestRefresh(true, true, true, false)
 end
 
 function Killer.StepDelta(delta)
     local state = Killer.GetState()
-    if not state or state.totalSteps == 0 then
+    if not state or not state.guide or state.totalSteps == 0 then
         return
     end
-    Killer.SetStep((state.currentStep or 1) + delta)
+    local rxp = state.rxp
+    local steps = state.guide.steps
+    local cur = state.currentStep or 1
+    local playerLevel = UnitLevel and UnitLevel("player") or nil
+    local goingBack = (tonumber(delta) or 0) < 0
+
+    local target = ns.FindAdjacentStep(steps, cur, delta, playerLevel)
+    if not target then
+        return
+    end
+
+    if goingBack then
+        -- If RXP's SetStep bounces forward (e.g. unfulfilled #requires),
+        -- walk backwards until we actually land on an earlier step.
+        local attempts = 0
+        while target >= 1 and attempts < 20 do
+            attempts = attempts + 1
+            Killer.SetStep(target, true)
+            local afterCur = (type(rxp.GetGuideProgress) == "function" and rxp.GetGuideProgress(state.guide))
+                or (_G.RXPCData and _G.RXPCData.currentStep)
+                or target
+            if afterCur <= target or target <= 1 then
+                break
+            end
+            local prevTarget = ns.FindAdjacentStep(steps, target, -1, playerLevel)
+            if not prevTarget or prevTarget >= target then
+                break
+            end
+            target = prevTarget
+        end
+    else
+        Killer.SetStep(target, false)
+    end
 end
 
 function Killer.SkipCurrentStep()
@@ -1400,6 +1489,7 @@ function Killer.SkipCurrentStep()
     if not state or not state.guide or state.totalSteps == 0 then
         return
     end
+    manualHoldStep = nil
     local step = state.guide.steps and state.guide.steps[state.currentStep]
     if step and type(step.elements) == "table" then
         for i = 1, #step.elements do

@@ -2361,7 +2361,13 @@ renderLayout = function()
 
     hidePoolsFrom(ctx.bannerIdx, ctx.elemIdx, ctx.upIdx, ctx.badgeIdx, ctx.pillIdx, ctx.detailIdx, tabIdx, 0)
 
-    contentHeight = math.max(24, ctx.y)
+    if ctx.bannerIdx == 0 and ctx.elemIdx == 0 and ctx.upIdx == 0 and ctx.pillIdx == 0 then
+        emptyText:Show()
+        emptyText:SetText("Guide complete.\nUse < to review steps or pick another guide.")
+        contentHeight = 44
+    else
+        contentHeight = math.max(24, ctx.y)
+    end
     scrollContent:SetHeight(contentHeight)
 
     local desiredH = HEADER_HEIGHT + extraChromeH + (BODY_PAD_Y * 2) + contentHeight + 4

@@ -1231,4 +1231,67 @@ local impLvl = _G.BestedXPImporter:GetFrameLevel()
 check(impLvl > pickerLvl and _G.BestedXPImporter.bgFrame:GetFrameLevel() == impLvl,
     "Opening Importer raises it cleanly above Select Guide with synced bgFrame")
 
+-- 13. Regression: Previous Step (<) works on completed/sticky guides (e.g. Onyxia 54/54) without bouncing back
+local onyGuide = {
+    name = "Onyxia Attunement (H)",
+    displayname = "Onyxia Attunement (H)",
+    group = "Attunements",
+    steps = {
+        { index = 1, completed = true, elements = { { text = "Talk to Warlord Goretooth", completed = true, skip = true } } },
+        { index = 2, completed = true, sticky = true, elements = { { text = "Sticky reminder", completed = true } } },
+        { index = 3, completed = true, hidewindow = true, elements = {} },
+    },
+}
+local onyCur = 3
+local origGetProg = mockRXP.GetGuideProgress
+local origSetStepFn = mockRXP.SetStep
+local origUpdComp = mockRXP.UpdateStepCompletion
+local origGuide = mockRXP.currentGuide
+
+mockRXP.currentGuide = onyGuide
+mockRXP.GetGuideProgress = function() return onyCur end
+-- Simulate real RXP SetStep: bounces forward if target is sticky or still marked completed!
+mockRXP.SetStep = function(n)
+    local st = onyGuide.steps[n]
+    if st and (st.sticky or st.completed) and n < #onyGuide.steps then
+        onyCur = n + 1
+        mockRXP.RXPFrame.activeSteps = { onyGuide.steps[onyCur] }
+        return
+    end
+    onyCur = n
+    mockRXP.RXPFrame.activeSteps = { st }
+    mockRXP.updateSteps = true
+end
+mockRXP.UpdateStepCompletion = function()
+    local st = onyGuide.steps[onyCur]
+    if st and onyCur < #onyGuide.steps then
+        local done, tot = ns.StepProgress(st)
+        if tot == 0 or done >= tot then
+            st.completed = true
+            mockRXP.loadNextStep = true
+        end
+    end
+end
+
+ns.Killer.StepDelta(-1)
+flushTimers()
+check(onyCur == 1, "Previous Step skips sticky step 2, clears completed/skip on step 1, and lands on step 1 (got " .. tostring(onyCur) .. ")")
+check(onyGuide.steps[1].elements[1].skip == nil, "Previous Step clears manual skip flag on target step elements")
+-- Simulate headless ticks (including async QUEST_LOG_UPDATE setting updateSteps = true): must NOT bounce back to 3!
+mockRXP.updateSteps = true
+newTickers[1].fn()
+newTickers[1].fn()
+flushTimers()
+check(onyCur == 1, "Manual Previous Step holds steady on already-completed step without auto-bouncing forward")
+
+-- Stepping forward (>) releases manual hold
+ns.Killer.StepDelta(1)
+flushTimers()
+check(onyCur == 3, "Next Step advances forward normally and releases manual hold (got " .. tostring(onyCur) .. ")")
+
+mockRXP.currentGuide = origGuide
+mockRXP.GetGuideProgress = origGetProg
+mockRXP.SetStep = origSetStepFn
+mockRXP.UpdateStepCompletion = origUpdComp
+
 print(string.format("smoke tests OK (%d assertions)", passed))
