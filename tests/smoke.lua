@@ -533,19 +533,10 @@ local tocFiles = {}
 for line in io.lines("BestedXP.toc") do
     local trimmed = line:match("^%s*(.-)%s*$")
     if trimmed ~= "" and not trimmed:match("^#") then
-        local path = trimmed:gsub("\\", "/")
-        if path == "StagedImport.lua" then
-            local probe = io.open(path, "r")
-            if probe then
-                probe:close()
-                tocFiles[#tocFiles + 1] = path
-            end
-        else
-            tocFiles[#tocFiles + 1] = path
-        end
+        tocFiles[#tocFiles + 1] = trimmed:gsub("\\", "/")
     end
 end
-check(#tocFiles >= 10, "BestedXP.toc lists all 10 core Lua files")
+check(#tocFiles == 10, "BestedXP.toc lists strictly 10 existing Lua files (no missing optional files)")
 
 for i = 1, #tocFiles do
     local chunk = assert(loadfile(tocFiles[i]))
@@ -1157,6 +1148,18 @@ check(impState == "done" and impFrac == 1 and ns.Importer.IsWorkerTicking() == f
 check(frames >= 2, "Importer yielded across multiple frames (" .. tostring(frames) .. " frames)")
 local importedList = ns.Importer.ListImportedGuides()
 check(#importedList == 5, "All 5 imported guides registered and listed (" .. tostring(#importedList) .. ")")
+
+-- Re-importing the same pack deduplicates rxp.db.profile.guides (stays at 5, not 10)
+check(ns.Importer.StartImport(sampleEncoded) == true, "Starts second import of same pack")
+frames = 0
+while ns.Importer.IsImporting() and frames < 200 do
+    frames = frames + 1
+    worker:GetScript("OnUpdate")(worker)
+end
+flushTimers()
+local cachedDbCount = 0
+for _ in pairs(mockRXP.db.profile.guides) do cachedDbCount = cachedDbCount + 1 end
+check(cachedDbCount == 5, "Re-importing same pack deduplicates rxp.db.profile.guides (count=" .. tostring(cachedDbCount) .. ")")
 
 -- Account mismatch rejected cleanly before decompression
 local badEncoded = buildEncodedImport({ "#group Bad\n#name WrongAcct" }, 12345)

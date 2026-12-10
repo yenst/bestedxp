@@ -10,13 +10,13 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 default_wow="${WOW_DIR:-$HOME/Games/battlenet/drive_c/Program Files (x86)/World of Warcraft}"
 
-resolve_target() {
+resolve_dir() {
     local wow="$1"
     local installed="$wow/_forever_/Interface/AddOns/BestedXP"
     if [[ -d "$installed" ]]; then
-        echo "$installed/StagedImport.lua"
+        echo "$installed"
     else
-        echo "$repo/StagedImport.lua"
+        echo "$repo"
     fi
 }
 
@@ -28,9 +28,12 @@ fi
 
 if [[ "$1" == "--clear" ]]; then
     wow="${2:-$default_wow}"
-    target="$(resolve_target "$wow")"
-    rm -f "$target"
-    echo "Cleared staged import: $target"
+    dir="$(resolve_dir "$wow")"
+    rm -f "$dir/StagedImport.lua"
+    if [[ -f "$dir/BestedXP.toc" ]]; then
+        grep -v '^StagedImport\.lua$' "$dir/BestedXP.toc" > "$dir/BestedXP.toc.tmp" && mv "$dir/BestedXP.toc.tmp" "$dir/BestedXP.toc"
+    fi
+    echo "Cleared staged import: $dir/StagedImport.lua"
     exit 0
 fi
 
@@ -42,7 +45,8 @@ if [[ ! -f "$guide_file" ]]; then
     exit 1
 fi
 
-target="$(resolve_target "$wow")"
+dir="$(resolve_dir "$wow")"
+target="$dir/StagedImport.lua"
 
 lua5.1 - "$guide_file" "$target" <<'EOF'
 local srcPath, dstPath = arg[1], arg[2]
@@ -87,3 +91,7 @@ io.stdout:write(string.format(
 io.stdout:write("Next: type /reload in WoW to import smoothly in the background.\n")
 io.stdout:write("Afterwards, run `tools/import.sh --clear` to remove StagedImport.lua.\n")
 EOF
+
+if [[ -f "$dir/BestedXP.toc" ]] && ! grep -qx 'StagedImport\.lua' "$dir/BestedXP.toc"; then
+    printf '\nStagedImport.lua\n' >> "$dir/BestedXP.toc"
+fi

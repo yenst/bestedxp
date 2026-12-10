@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.1
+
+- Removed the optional `StagedImport.lua` entry from `BestedXP.toc` so packaged/CurseForge installs no longer log `LUA_WARNING: BestedXP/BestedXP.toc:24 Error loading BestedXP/StagedImport.lua` (`tools/import.sh` now adds/removes it only when staging a local file).
+- Added automatic `RXPDB` cache deduplication (`Importer.DeduplicateCachedGuides`) after every guide import so re-importing a guide pack prunes older `key|ncache` duplicates instead of bloating `RXPGuides.lua` and slowing down loading screens.
+
 ## v0.3.0
 
 - Added a non-blocking, EllesmereUI-styled **Guide Importer** (`Importer.lua`, `/bxp import`, Step Card header icon button, and buttons in **Select Guide** & **Settings**):

@@ -514,6 +514,44 @@ local function finishError(msg)
     ns.Print("Import failed: " .. progressText)
 end
 
+-- Prunes older duplicate entries stacked in rxp.db.profile.guides when the
+-- same guide pack is imported multiple times (RXP keys cache entries by
+-- `key .. "|" .. ncache`), keeping the newest entry per guide key.
+function Importer.DeduplicateCachedGuides(rxp)
+    rxp = rxp or getRXP()
+    local dbGuides = rxp and rxp.db and rxp.db.profile and rxp.db.profile.guides
+    if type(dbGuides) ~= "table" then
+        return 0
+    end
+    local bestKey = {}
+    local bestSeq = {}
+    local stale = {}
+    local staleCount = 0
+    for pk, entry in pairs(dbGuides) do
+        local gKey = (type(entry) == "table" and type(entry.key) == "string" and entry.key ~= "" and entry.key)
+            or (type(pk) == "string" and (pk:match("^[^|]+|[^|]-|[^|]+") or pk))
+            or tostring(pk)
+        local seq = (type(pk) == "string" and tonumber(pk:match("|(%d+)$"))) or 0
+        local prevPk = bestKey[gKey]
+        if not prevPk then
+            bestKey[gKey] = pk
+            bestSeq[gKey] = seq
+        elseif seq >= bestSeq[gKey] then
+            staleCount = staleCount + 1
+            stale[staleCount] = prevPk
+            bestKey[gKey] = pk
+            bestSeq[gKey] = seq
+        else
+            staleCount = staleCount + 1
+            stale[staleCount] = pk
+        end
+    end
+    for i = 1, staleCount do
+        dbGuides[stale[i]] = nil
+    end
+    return staleCount
+end
+
 local function finishSuccess(importedCount, totalProcessed)
     stopWorker()
     if activeStagedSig and ns.db then
@@ -536,16 +574,18 @@ local function finishSuccess(importedCount, totalProcessed)
     syncProgressUI()
 
     local rxp = getRXP()
+    local pruned = Importer.DeduplicateCachedGuides(rxp)
     if rxp and type(rxp.ScheduleTask) == "function" and rxp.RXPFrame and rxp.RXPFrame.GenerateMenuTable then
         pcall(rxp.ScheduleTask, rxp, rxp.RXPFrame.GenerateMenuTable)
     end
     Killer.RequestRefresh(true, true, true, true)
     refreshImportedList()
 
+    local suffix = pruned > 0 and string.format(" (pruned %d old duplicates)", pruned) or ""
     if totalProcessed and totalProcessed > importedCount then
-        ns.Print(string.format("Imported %d/%d guides in %.2fs.", importedCount, totalProcessed, elapsedSec))
+        ns.Print(string.format("Imported %d/%d guides in %.2fs%s.", importedCount, totalProcessed, elapsedSec, suffix))
     else
-        ns.Print(string.format("Imported %d guides in %.2fs.", importedCount, elapsedSec))
+        ns.Print(string.format("Imported %d guides in %.2fs%s.", importedCount, elapsedSec, suffix))
     end
 end
 
