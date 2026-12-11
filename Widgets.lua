@@ -399,6 +399,89 @@ function W.CloseButton(parent, size, onClick)
     return btn
 end
 
+local CIRCLE_MASK = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
+
+-- Circular orb close button (appears on header hover to completely hide BestedXP).
+function W.CloseOrb(parent, size, onClick)
+    local sz = size or 16
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetSize(sz, sz)
+    btn:RegisterForClicks("LeftButtonUp")
+
+    local ring = btn:CreateTexture(nil, "BACKGROUND", nil, 0)
+    ring:SetAllPoints()
+    ring:SetColorTexture(0.36, 0.36, 0.40, 0.96)
+    btn.ring = ring
+
+    local fill = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
+    fill:SetPoint("TOPLEFT", 1, -1)
+    fill:SetPoint("BOTTOMRIGHT", -1, 1)
+    fill:SetColorTexture(0.08, 0.08, 0.09, 0.98)
+    btn.fill = fill
+
+    if btn.CreateMaskTexture and ring.AddMaskTexture then
+        local ringMask = btn:CreateMaskTexture()
+        ringMask:SetTexture(CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        ringMask:SetAllPoints(ring)
+        ring:AddMaskTexture(ringMask)
+        btn.ringMask = ringMask
+
+        local fillMask = btn:CreateMaskTexture()
+        fillMask:SetTexture(CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        fillMask:SetAllPoints(fill)
+        fill:AddMaskTexture(fillMask)
+        btn.fillMask = fillMask
+    end
+
+    local glyph = btn:CreateTexture(nil, "OVERLAY")
+    local gsz = math.max(6, math.floor(sz * 0.5))
+    glyph:SetSize(gsz, gsz)
+    glyph:SetPoint("CENTER", 0, 0)
+    btn.glyph = glyph
+
+    local label = W.Text(btn, 10, Theme.muted, "CENTER")
+    label:SetPoint("CENTER", 0, 1)
+    label:SetText("x")
+    btn.label = label
+
+    local function syncGlyph()
+        if Theme.ellesmere and W.EUI_ICONS.close then
+            glyph:SetTexture(W.EUI_ICONS.close)
+            glyph:SetVertexColor(1, 1, 1, 0.72)
+            glyph:Show()
+            label:Hide()
+        elseif hasAtlas(CLOSE_ATLAS) then
+            glyph:SetAtlas(CLOSE_ATLAS, false)
+            glyph:SetVertexColor(1, 1, 1, 0.72)
+            glyph:Show()
+            label:Hide()
+        else
+            glyph:Hide()
+            label:Show()
+            label:SetTextColor(1, 1, 1, 0.72)
+        end
+    end
+    syncGlyph()
+    W.TrackAccent(syncGlyph)
+
+    btn:SetScript("OnEnter", function()
+        ring:SetColorTexture(Theme.warn[1], Theme.warn[2], Theme.warn[3], 1)
+        fill:SetColorTexture(0.24, 0.09, 0.09, 0.98)
+        glyph:SetVertexColor(1, 1, 1, 1)
+        label:SetTextColor(1, 1, 1, 1)
+    end)
+    btn:SetScript("OnLeave", function()
+        ring:SetColorTexture(0.36, 0.36, 0.40, 0.96)
+        fill:SetColorTexture(0.08, 0.08, 0.09, 0.98)
+        glyph:SetVertexColor(1, 1, 1, 0.72)
+        label:SetTextColor(1, 1, 1, 0.72)
+    end)
+    if onClick then
+        btn:SetScript("OnClick", onClick)
+    end
+    return btn
+end
+
 -- Flat 13x13 checkbox matching EllesmereUI's crisp check box aesthetic.
 function W.Checkbox(parent, size, onClick)
     local boxSize = size or 13

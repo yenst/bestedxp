@@ -208,7 +208,7 @@ function Arrow.Refresh()
     end
     frame:SetScale(arrowScale())
 
-    local enabled = (not ns.db) or (ns.db.enabled ~= false and ns.db.showArrow ~= false)
+    local enabled = ns.IsEffectivelyEnabled() and ((not ns.db) or ns.db.showArrow ~= false)
     if not enabled and not unlockActive then
         stopTicking()
         frame:Hide()

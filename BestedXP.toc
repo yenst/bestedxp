@@ -2,14 +2,16 @@
 ## Title: |cff5cc8ffBestedXP|r
 ## Notes: Ultra-lightweight EllesmereUI-styled frontend & runtime module killer for RestedXP Guides.
 ## Author: yenst
-## Version: 0.3.2
+## Version: 0.3.3
 ## X-License: MIT
 ## X-Curse-Project-ID: 1853859
 ## X-Website: https://github.com/yenst/bestedxp
 ## IconTexture: Interface\AddOns\BestedXP\Media\icon
 ## SavedVariables: BestedXPDB
 ## Dependencies: RXPGuides
-## OptionalDeps: EllesmereUI, EllesmereUIBlizzardSkin
+## OptionalDeps: EllesmereUI, EllesmereUIBlizzardSkin, LibDataBroker-1.1, LibDBIcon-1.0
+
+embeds.xml
 
 Init.lua
 Theme.lua
@@ -20,4 +22,5 @@ Card.lua
 Items.lua
 Arrow.lua
 Settings.lua
+Minimap.lua
 Core.lua

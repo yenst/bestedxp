@@ -383,7 +383,7 @@ function Items.Refresh()
     end
     pendingCombatRefresh = false
 
-    local enabled = (not ns.db) or (ns.db.enabled ~= false and ns.db.showItems ~= false)
+    local enabled = ns.IsEffectivelyEnabled() and ((not ns.db) or ns.db.showItems ~= false)
     if not enabled and not unlockActive then
         frame:Hide()
         return

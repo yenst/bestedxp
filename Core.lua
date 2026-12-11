@@ -7,9 +7,113 @@ local Card = ns.Card
 local Items = ns.Items
 local Arrow = ns.Arrow
 local SettingsUI = ns.Settings
+local MinimapUI = ns.Minimap
 
 local events = CreateFrame("Frame")
 local initialized = false
+
+local function queryInstanceState()
+    if type(_G.IsInInstance) ~= "function" then
+        return false, "none", nil
+    end
+    local inInst, instType = _G.IsInInstance()
+    local mapID = nil
+    if inInst and type(_G.GetInstanceInfo) == "function" then
+        local _, _, _, _, _, _, _, id = _G.GetInstanceInfo()
+        mapID = id
+    end
+    return inInst == true, instType or "none", mapID
+end
+
+function ns.ApplyVisibility()
+    if ns.IsEffectivelyEnabled() then
+        local inCombat = _G.InCombatLockdown and _G.InCombatLockdown() == true
+        if inCombat and ns.db and ns.db.hideInCombat then
+            Card.Hide()
+        else
+            Card.Show()
+        end
+    else
+        Card.Hide()
+    end
+    Items.Refresh()
+    Arrow.Refresh()
+    if SettingsUI and SettingsUI.Refresh then
+        SettingsUI.Refresh()
+    end
+end
+
+function ns.UpdateInstanceVisibility()
+    local inInst, instType, mapID = queryInstanceState()
+    local inBgOrRaid = ns.IsBgOrRaidInstance(inInst, instType)
+    local instKey = inBgOrRaid and (tostring(instType) .. ":" .. tostring(mapID or 0)) or nil
+
+    if not inBgOrRaid then
+        ns.runtime.instanceOverride = false
+        ns.runtime.lastInstanceKey = nil
+    elseif instKey ~= ns.runtime.lastInstanceKey then
+        ns.runtime.instanceOverride = false
+        ns.runtime.lastInstanceKey = instKey
+    end
+
+    local nextAutoHidden = ns.ShouldAutoHideInInstance(ns.db, inInst, instType, ns.runtime.instanceOverride)
+    if nextAutoHidden ~= ns.runtime.instanceAutoHidden then
+        ns.runtime.instanceAutoHidden = nextAutoHidden
+        ns.ApplyVisibility()
+    end
+end
+
+function ns.SetVisible(show, announce)
+    if not ns.db then
+        return
+    end
+    local inInst, instType, mapID = queryInstanceState()
+    local inBgOrRaid = ns.IsBgOrRaidInstance(inInst, instType)
+    if show then
+        ns.db.enabled = true
+        if inBgOrRaid then
+            ns.runtime.instanceOverride = true
+            ns.runtime.lastInstanceKey = tostring(instType) .. ":" .. tostring(mapID or 0)
+            ns.runtime.instanceAutoHidden = false
+        else
+            ns.runtime.instanceOverride = false
+            ns.runtime.instanceAutoHidden = false
+        end
+    else
+        ns.db.enabled = false
+        ns.runtime.instanceOverride = false
+        ns.runtime.instanceAutoHidden = ns.ShouldAutoHideInInstance(ns.db, inInst, instType, false)
+    end
+    ns.ApplyVisibility()
+    if announce then
+        if show then
+            ns.Print("Shown.")
+        else
+            ns.Print("Hidden. Click the minimap icon or type /bxp to reopen.")
+        end
+    end
+end
+
+function ns.ToggleVisible(announce)
+    ns.SetVisible(not ns.IsEffectivelyEnabled(), announce)
+end
+
+function ns.SetHideInBgAndRaids(hide)
+    if not ns.db then
+        return
+    end
+    ns.db.hideInBgAndRaids = hide == true
+    local inInst, instType, mapID = queryInstanceState()
+    local inBgOrRaid = ns.IsBgOrRaidInstance(inInst, instType)
+    if ns.db.hideInBgAndRaids and inBgOrRaid then
+        ns.runtime.instanceOverride = false
+        ns.runtime.lastInstanceKey = tostring(instType) .. ":" .. tostring(mapID or 0)
+    elseif not ns.db.hideInBgAndRaids then
+        ns.runtime.instanceOverride = false
+    end
+    ns.runtime.instanceAutoHidden = ns.ShouldAutoHideInInstance(ns.db, inInst, instType, ns.runtime.instanceOverride)
+    ns.ApplyVisibility()
+end
 
 function ns.PrintPerf()
     local info = Killer.PerfSummary()
@@ -116,13 +220,20 @@ function ns.PrintDebug()
 end
 
 local function printHelp()
-    ns.Print("Commands: /bxp bench | perf | debug | settings | guides | import | party [minimal|tabs] | testparty | next | prev | skip | min | show | hide | lock | reset")
+    ns.Print("Commands: /bxp bench | perf | debug | settings | guides | import | party [minimal|tabs] | testparty | next | prev | skip | min | minimap | show | hide | toggle | lock | reset")
 end
 
 local function handleSlash(msg)
     local cmd, arg = string.lower(msg or ""):match("^%s*(%S*)%s*(%S*)")
     cmd = cmd or ""
-    if cmd == "" or cmd == "help" then
+    if cmd == "" then
+        if not ns.IsEffectivelyEnabled() then
+            ns.SetVisible(true, true)
+        else
+            ns.PrintPerf()
+            printHelp()
+        end
+    elseif cmd == "help" then
         ns.PrintPerf()
         printHelp()
     elseif cmd == "settings" or cmd == "options" or cmd == "config" then
@@ -162,16 +273,16 @@ local function handleSlash(msg)
         Killer.SkipCurrentStep()
     elseif cmd == "min" or cmd == "collapse" then
         Card.ToggleMinimized()
+    elseif cmd == "minimap" then
+        if ns.ToggleMinimapButton then
+            ns.ToggleMinimapButton()
+        end
     elseif cmd == "show" then
-        ns.db.enabled = true
-        Card.Show()
-        Items.Refresh()
-        Arrow.Refresh()
+        ns.SetVisible(true)
     elseif cmd == "hide" then
-        ns.db.enabled = false
-        Card.Hide()
-        Items.Refresh()
-        Arrow.Refresh()
+        ns.SetVisible(false)
+    elseif cmd == "toggle" then
+        ns.ToggleVisible()
     elseif cmd == "lock" then
         Card.ToggleLock()
     elseif cmd == "tracker" then
@@ -200,10 +311,15 @@ local function bootstrap()
     _G.BestedXPDB = _G.BestedXPDB or {}
     ns.db = ns.ApplyDefaults(_G.BestedXPDB, ns.DEFAULTS)
 
+    ns.UpdateInstanceVisibility()
+
     Theme.Load()
     Card.Init()
     Items.Init()
     Arrow.Init()
+    if MinimapUI and MinimapUI.Init then
+        MinimapUI.Init()
+    end
     SettingsUI.RegisterNative()
 
     Killer.Attach()
@@ -241,6 +357,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_ENTERING_WORLD" then
         bootstrap()
         Killer.SetInWorld(true)
+        ns.UpdateInstanceVisibility()
         Killer.Attach()
         local hasPending = (type(ns.STAGED_IMPORT) == "string" and ns.STAGED_IMPORT ~= "")
             or (ns.db and type(ns.db.pendingImport) == "string" and ns.db.pendingImport ~= "")
@@ -260,6 +377,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_LEAVING_WORLD" then
         Killer.SetInWorld(false)
     elseif event == "ZONE_CHANGED_NEW_AREA" then
+        ns.UpdateInstanceVisibility()
         if Killer.inWorld then
             Arrow.Refresh()
         end

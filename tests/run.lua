@@ -301,4 +301,32 @@ local splitParts = ns.SplitNullDelimited("\0guide1\0\0guide2\0guide3\0", functio
 check(#splitParts == 3 and splitParts[1] == "guide1" and splitParts[2] == "guide2" and splitParts[3] == "guide3" and splitYields == 3,
     "SplitNullDelimited skips empty segments and fires yield callback")
 
+-- 10. Visibility defaults, BG/Raid instance checks, and effective enabled state
+check(db.hideInBgAndRaids == true, "hideInBgAndRaids defaults to true")
+check(type(db.minimap) == "table" and db.minimap.hide == false, "minimap defaults to shown")
+local dbMini = ns.ApplyDefaults({ hideInBgAndRaids = false, minimap = { hide = true, minimapPos = 225 } })
+check(dbMini.hideInBgAndRaids == false, "hideInBgAndRaids user false preserved")
+check(dbMini.minimap.hide == true and dbMini.minimap.minimapPos == 225, "minimap user hide & LibDBIcon position preserved")
+
+check(ns.IsBgOrRaidInstance(true, "pvp") == true, "pvp instance detected as BG/Raid")
+check(ns.IsBgOrRaidInstance(true, "raid") == true, "raid instance detected as BG/Raid")
+check(ns.IsBgOrRaidInstance(true, "party") == false, "5-man party dungeon is not BG/Raid")
+check(ns.IsBgOrRaidInstance(true, "arena") == false, "arena is not BG/Raid")
+check(ns.IsBgOrRaidInstance(false, "raid") == false, "non-instance is never BG/Raid")
+
+check(ns.ShouldAutoHideInInstance({ hideInBgAndRaids = true }, true, "raid", false) == true, "auto-hides in raid by default")
+check(ns.ShouldAutoHideInInstance({ hideInBgAndRaids = true }, true, "pvp", false) == true, "auto-hides in BG by default")
+check(ns.ShouldAutoHideInInstance({ hideInBgAndRaids = true }, true, "raid", true) == false, "override disables instance auto-hide")
+check(ns.ShouldAutoHideInInstance({ hideInBgAndRaids = false }, true, "raid", false) == false, "setting disabled skips instance auto-hide")
+
+ns.db = { enabled = true }
+ns.runtime.instanceAutoHidden = false
+check(ns.IsEffectivelyEnabled() == true, "IsEffectivelyEnabled true when enabled and not auto-hidden")
+ns.runtime.instanceAutoHidden = true
+check(ns.IsEffectivelyEnabled() == false and ns.IsInstanceAutoHidden() == true, "IsEffectivelyEnabled false when instance auto-hidden")
+ns.runtime.instanceAutoHidden = false
+ns.db.enabled = false
+check(ns.IsEffectivelyEnabled() == false, "IsEffectivelyEnabled false when manually disabled")
+ns.db = nil
+
 print(string.format("unit tests OK (%d assertions)", passed))

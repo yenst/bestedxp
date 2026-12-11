@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.3.3
+
+- Added **full hide & reopen controls** across the Step Card, Quest Items Bar, and Waypoint Arrow:
+  - Hovering the Step Card top bar reveals a circular **close orb (`X`)** on the outer corner (zero `OnUpdate`, flips cleanly with **Expand steps upwards**) that hides BestedXP completely and restores the quest tracker if suppressed.
+  - Added a **minimap launcher icon** (`LibDataBroker-1.1` / `LibDBIcon-1.0` with embedded packager externals): left-click toggles BestedXP visibility, right-click opens Settings, and `/bxp minimap` (or **Show minimap icon** in Settings) toggles the icon.
+  - Typing bare `/bxp` while hidden now immediately reopens BestedXP (in addition to `/bxp show`, `/bxp hide`, and `/bxp toggle`).
+- Added **"Hide in battlegrounds and raids"** setting under **General → Display & Feel** (enabled by default):
+  - Automatically hides the Step Card, Quest Items Bar, and Waypoint Arrow (detaching its `OnUpdate`) when entering Battlegrounds or Raids without overwriting your manual enabled state, and automatically restores them when leaving.
+  - Clicking the minimap icon or typing `/bxp` while inside a BG or Raid temporarily reopens BestedXP for that instance visit.
+
 ## v0.3.2
 
 - Fixed **Previous Step** (`<`) getting stuck on completed, `#sticky`, `#hidewindow`, or `#requires`-gated steps (e.g. stepping back from the final step of completed attunement guides like *Onyxia Attunement*):

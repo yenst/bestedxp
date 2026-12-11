@@ -2,7 +2,8 @@ local ADDON, ns = ...
 
 ns.ADDON = ADDON
 ns.TITLE = "BestedXP"
-ns.VERSION = "0.3.2"
+ns.VERSION = "0.3.3"
+ns.ICON = "Interface\\AddOns\\BestedXP\\Media\\icon"
 
 ns.CARD_MIN_WIDTH = 220
 ns.CARD_MAX_WIDTH = 520
@@ -33,6 +34,10 @@ ns.DEFAULTS = {
     locked = false,
     minimized = false,
     hideInCombat = false,
+    hideInBgAndRaids = true,
+    minimap = {
+        hide = false,
+    },
     showUpcoming = true,
     autoFillUpcoming = true,
     expandUpwards = false,
@@ -89,6 +94,40 @@ local function clamp(value, lo, hi)
     return value
 end
 ns.Clamp = clamp
+
+ns.runtime = {
+    instanceAutoHidden = false,
+    instanceOverride = false,
+    lastInstanceKey = nil,
+}
+
+function ns.IsBgOrRaidInstance(inInstance, instanceType)
+    return inInstance == true and (instanceType == "pvp" or instanceType == "raid")
+end
+
+function ns.ShouldAutoHideInInstance(db, inInstance, instanceType, overrideActive)
+    if overrideActive == true then
+        return false
+    end
+    if db and db.hideInBgAndRaids == false then
+        return false
+    end
+    return ns.IsBgOrRaidInstance(inInstance, instanceType)
+end
+
+function ns.IsInstanceAutoHidden()
+    return ns.runtime.instanceAutoHidden == true
+end
+
+function ns.IsEffectivelyEnabled()
+    if ns.db and ns.db.enabled == false then
+        return false
+    end
+    if ns.runtime.instanceAutoHidden then
+        return false
+    end
+    return true
+end
 
 function ns.IsSecret(value)
     return issecretvalue ~= nil and issecretvalue(value) == true

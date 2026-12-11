@@ -183,6 +183,22 @@ local function buildGeneralTab(page, colW)
         { "Hide step card in combat",
             function() return ns.db.hideInCombat == true end,
             function(v) ns.db.hideInCombat = v end },
+        { "Hide in battlegrounds and raids",
+            function() return ns.db.hideInBgAndRaids ~= false end,
+            function(v)
+                if ns.SetHideInBgAndRaids then
+                    ns.SetHideInBgAndRaids(v)
+                else
+                    ns.db.hideInBgAndRaids = v
+                end
+            end },
+        { "Show minimap icon",
+            function() return not (ns.db.minimap and ns.db.minimap.hide == true) end,
+            function(v)
+                if ns.SetMinimapButton then
+                    ns.SetMinimapButton(v)
+                end
+            end },
         { "Lock direct dragging",
             function() return ns.db.locked == true end,
             function(v) ns.db.locked = v end },

@@ -38,6 +38,7 @@ local function makeTexture()
     function t:SetShown(v) self._shown = v == true end
     function t:SetSnapToPixelGrid() end
     function t:SetTexelSnappingBias() end
+    function t:AddMaskTexture(m) self._masks = self._masks or {}; self._masks[#self._masks + 1] = m end
     return t
 end
 
@@ -91,7 +92,9 @@ local function makeFrame(ftype, name, parent, template)
         _G[name] = f
     end
     function f:CreateTexture() return makeTexture() end
+    function f:CreateMaskTexture() return makeTexture() end
     function f:CreateFontString() return makeFontString() end
+    function f:IsMouseOver() return self._mouseOver == true end
     function f:SetSize(w, h) self._w, self._h = w, h end
     function f:SetWidth(w) self._w = w end
     function f:SetHeight(h) self._h = h end
@@ -197,6 +200,9 @@ _G.GetPhysicalScreenSize = function() return 1920, 1080 end
 _G.GetCursorPosition = function() return 500, 500 end
 _G.InCombatLockdown = function() return inCombat end
 _G.GetPlayerFacing = function() return 0 end
+local mockInInstance, mockInstanceType, mockInstanceMapID = false, "none", 0
+_G.IsInInstance = function() return mockInInstance, mockInstanceType end
+_G.GetInstanceInfo = function() return "TestInstance", mockInstanceType, 1, "Normal", 40, 0, false, mockInstanceMapID end
 _G.Enum = {
     AddOnProfilerMetric = {
         SessionAverageTime = 1,
@@ -516,12 +522,34 @@ local mockHBD = {
     end,
 }
 
+local ldbObjects = {}
+local mockLDB = {
+    NewDataObject = function(_, name, obj)
+        ldbObjects[name] = obj
+        return obj
+    end,
+}
+local dbIconRegistered = {}
+local dbIconShown = {}
+local mockDBIcon = {
+    Register = function(_, name, obj, db)
+        dbIconRegistered[name] = { obj = obj, db = db }
+        dbIconShown[name] = not (db and db.hide == true)
+    end,
+    Show = function(_, name) dbIconShown[name] = true end,
+    Hide = function(_, name) dbIconShown[name] = false end,
+}
+
 _G.LibStub = setmetatable({}, {
     __call = function(_, lib)
         if lib == "AceAddon-3.0" then
             return { GetAddon = function(_, name) return name == "RXPGuides" and mockRXP or nil end }
         elseif lib == "HereBeDragons-2.0" then
             return mockHBD
+        elseif lib == "LibDataBroker-1.1" then
+            return mockLDB
+        elseif lib == "LibDBIcon-1.0" then
+            return mockDBIcon
         end
     end,
 })
@@ -530,13 +558,23 @@ _G.LibStub = setmetatable({}, {
 
 local ns = {}
 local tocFiles = {}
+local tocXmlFiles = {}
 for line in io.lines("BestedXP.toc") do
     local trimmed = line:match("^%s*(.-)%s*$")
     if trimmed ~= "" and not trimmed:match("^#") then
-        tocFiles[#tocFiles + 1] = trimmed:gsub("\\", "/")
+        local norm = trimmed:gsub("\\", "/")
+        if norm:match("%.xml$") then
+            tocXmlFiles[#tocXmlFiles + 1] = norm
+        else
+            tocFiles[#tocFiles + 1] = norm
+        end
     end
 end
-check(#tocFiles == 10, "BestedXP.toc lists strictly 10 existing Lua files (no missing optional files)")
+check(#tocXmlFiles == 1 and tocXmlFiles[1] == "embeds.xml", "BestedXP.toc references embeds.xml")
+local embedsHandle = io.open(tocXmlFiles[1], "r")
+check(embedsHandle ~= nil, "embeds.xml exists on disk")
+if embedsHandle then embedsHandle:close() end
+check(#tocFiles == 11, "BestedXP.toc lists strictly 11 existing Lua files (no missing optional files)")
 
 for i = 1, #tocFiles do
     local chunk = assert(loadfile(tocFiles[i]))
@@ -1293,5 +1331,145 @@ mockRXP.currentGuide = origGuide
 mockRXP.GetGuideProgress = origGetProg
 mockRXP.SetStep = origSetStepFn
 mockRXP.UpdateStepCompletion = origUpdComp
+
+-- 14. Hover close orb, minimap icon, /bxp reopen, and BG/Raid auto-hide ------
+mockRXP.activeItems = { [6948] = true }
+ns.Items.Refresh()
+ns.Arrow.Refresh()
+local cardFrame = ns.Card.GetFrame()
+local itemsFrame = ns.Items.GetFrame()
+local arrowFrame = ns.Arrow.GetFrame()
+local header = cardFrame.header
+local closeOrb = cardFrame.closeOrb
+check(itemsFrame:IsShown() == true and arrowFrame:IsShown() == true and ns.Arrow.IsTicking() == true,
+    "Items bar and Arrow active before visibility tests")
+
+-- Minimap icon registered cleanly via LibDataBroker + LibDBIcon
+check(dbIconRegistered["BestedXP"] ~= nil and ldbObjects["BestedXP"] ~= nil,
+    "Minimap launcher registered via LibDataBroker-1.1 and LibDBIcon-1.0")
+check(ldbObjects["BestedXP"].icon == ns.ICON, "Minimap icon uses BestedXP Media\\icon")
+check(dbIconShown["BestedXP"] == true, "Minimap icon shown by default")
+local tipLines = {}
+ldbObjects["BestedXP"].OnTooltipShow({ AddLine = function(_, line) tipLines[#tipLines + 1] = line end })
+check(#tipLines >= 2, "Minimap tooltip renders title and click hints")
+
+_G.SlashCmdList["BESTEDXP"]("minimap")
+check(dbIconShown["BestedXP"] == false and BestedXPDB.minimap.hide == true, "/bxp minimap hides minimap icon")
+_G.SlashCmdList["BESTEDXP"]("minimap")
+check(dbIconShown["BestedXP"] == true and BestedXPDB.minimap.hide == false, "/bxp minimap restores minimap icon")
+
+-- Close orb appears only on header hover, hides on leave, zero OnUpdate
+check(closeOrb ~= nil and closeOrb:IsShown() == false, "Header close orb starts hidden")
+header._mouseOver = true
+header:GetScript("OnEnter")(header)
+check(closeOrb:IsShown() == true, "Hovering top bar reveals the close orb")
+check(cardFrame:GetScript("OnUpdate") == nil, "Header hover orb adds zero OnUpdate on Step Card")
+
+-- Moving from header onto orb keeps orb visible
+header._mouseOver = false
+closeOrb._mouseOver = true
+header:GetScript("OnLeave")(header)
+flushTimers()
+check(closeOrb:IsShown() == true, "Close orb stays visible while mouse is over the orb")
+
+-- Leaving both header and orb hides the orb
+closeOrb._mouseOver = false
+closeOrb:GetScript("OnLeave")(closeOrb)
+for i = 1, #(closeOrb._hooks.OnLeave or {}) do closeOrb._hooks.OnLeave[i](closeOrb) end
+flushTimers()
+check(closeOrb:IsShown() == false, "Close orb hides after leaving top bar and orb")
+
+-- Clicking close orb completely hides Card, Items, Arrow (detaching OnUpdate), and restores quest tracker
+BestedXPDB.replaceQuestTracker = true
+ns.Card.SyncQuestTracker()
+check(_G.EUI_CustomQuestTracker:IsShown() == false, "Quest tracker suppressed before closing BestedXP")
+header._mouseOver = true
+header:GetScript("OnEnter")(header)
+check(closeOrb:IsShown() == true, "Close orb shown before clicking")
+closeOrb:GetScript("OnClick")(closeOrb, "LeftButton")
+check(BestedXPDB.enabled == false, "Clicking close orb disables BestedXP")
+check(cardFrame:IsShown() == false and closeOrb:IsShown() == false, "Card and close orb hidden after close")
+check(itemsFrame:IsShown() == false, "Quest Items bar hidden after close")
+check(arrowFrame:IsShown() == false and ns.Arrow.IsTicking() == false, "Arrow hidden and OnUpdate detached after close")
+check(_G.EUI_CustomQuestTracker:IsShown() == true, "Quest tracker restored when BestedXP is closed")
+
+-- Typing /bxp (bare command) while hidden makes BestedXP reappear
+_G.SlashCmdList["BESTEDXP"]("")
+check(BestedXPDB.enabled == true and cardFrame:IsShown() == true, "Typing /bxp reopens BestedXP when hidden")
+check(itemsFrame:IsShown() == true and arrowFrame:IsShown() == true and ns.Arrow.IsTicking() == true,
+    "Typing /bxp restores Quest Items bar and Waypoint Arrow")
+
+-- Minimap left-click toggles completely hidden <-> visible; right-click toggles Settings
+ldbObjects["BestedXP"].OnClick(nil, "LeftButton")
+check(BestedXPDB.enabled == false and cardFrame:IsShown() == false and ns.Arrow.IsTicking() == false,
+    "Minimap left-click hides BestedXP completely")
+ldbObjects["BestedXP"].OnClick(nil, "LeftButton")
+check(BestedXPDB.enabled == true and cardFrame:IsShown() == true and ns.Arrow.IsTicking() == true,
+    "Minimap left-click reopens BestedXP completely")
+
+_G.BestedXPSettings:Hide()
+ldbObjects["BestedXP"].OnClick(nil, "RightButton")
+check(_G.BestedXPSettings:IsShown() == true, "Minimap right-click opens Settings")
+_G.BestedXPSettings:Hide()
+
+-- Auto-hide in Battlegrounds & Raids (enabled by default)
+check(BestedXPDB.hideInBgAndRaids == true, "hideInBgAndRaids defaults to true")
+mockInInstance, mockInstanceType, mockInstanceMapID = true, "raid", 409
+onEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+flushTimers()
+check(ns.IsInstanceAutoHidden() == true and BestedXPDB.enabled == true,
+    "Entering a Raid auto-hides without clearing user enabled preference")
+check(cardFrame:IsShown() == false and itemsFrame:IsShown() == false and arrowFrame:IsShown() == false and ns.Arrow.IsTicking() == false,
+    "Entering a Raid hides Card, Items, and detaches Arrow OnUpdate")
+check(_G.EUI_CustomQuestTracker:IsShown() == true, "Quest tracker restored while auto-hidden in Raid")
+
+-- Leaving combat while auto-hidden in Raid must NOT resurrect the Step Card
+BestedXPDB.hideInCombat = true
+inCombat = true
+onEvent(eventFrame, "PLAYER_REGEN_DISABLED")
+inCombat = false
+onEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+check(cardFrame:IsShown() == false, "PLAYER_REGEN_ENABLED does not show Card while auto-hidden in Raid")
+BestedXPDB.hideInCombat = false
+
+-- Clicking minimap icon inside Raid temporarily overrides auto-hide for that instance
+ldbObjects["BestedXP"].OnClick(nil, "LeftButton")
+check(cardFrame:IsShown() == true and ns.IsInstanceAutoHidden() == false,
+    "Clicking minimap icon inside Raid reopens BestedXP for current raid")
+-- Subzone change inside the same Raid keeps override intact
+onEvent(eventFrame, "ZONE_CHANGED_NEW_AREA")
+check(cardFrame:IsShown() == true, "Subzone change inside same Raid preserves manual show override")
+
+-- Entering a Battleground clears prior raid override and auto-hides again
+mockInInstance, mockInstanceType, mockInstanceMapID = true, "pvp", 489
+onEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+flushTimers()
+check(ns.IsInstanceAutoHidden() == true and cardFrame:IsShown() == false and ns.Arrow.IsTicking() == false,
+    "Entering a Battleground auto-hides BestedXP")
+
+-- Unchecking hideInBgAndRaids while inside BG immediately restores UI
+ns.SetHideInBgAndRaids(false)
+check(BestedXPDB.hideInBgAndRaids == false and cardFrame:IsShown() == true and ns.IsInstanceAutoHidden() == false,
+    "Disabling hideInBgAndRaids inside BG restores BestedXP immediately")
+-- Re-enabling hideInBgAndRaids while inside BG immediately hides UI
+ns.SetHideInBgAndRaids(true)
+check(BestedXPDB.hideInBgAndRaids == true and cardFrame:IsShown() == false and ns.IsInstanceAutoHidden() == true,
+    "Re-enabling hideInBgAndRaids inside BG hides BestedXP immediately")
+
+-- Leaving BG back to open world automatically restores BestedXP
+mockInInstance, mockInstanceType, mockInstanceMapID = false, "none", 0
+onEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+flushTimers()
+check(ns.IsInstanceAutoHidden() == false and cardFrame:IsShown() == true and itemsFrame:IsShown() == true and ns.Arrow.IsTicking() == true,
+    "Leaving BG back to open world automatically restores BestedXP")
+
+-- Entering a 5-man dungeon ("party") does NOT auto-hide
+mockInInstance, mockInstanceType, mockInstanceMapID = true, "party", 36
+onEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+flushTimers()
+check(ns.IsInstanceAutoHidden() == false and cardFrame:IsShown() == true,
+    "Entering a 5-man dungeon keeps BestedXP visible")
+mockInInstance, mockInstanceType, mockInstanceMapID = false, "none", 0
+BestedXPDB.replaceQuestTracker = false
 
 print(string.format("smoke tests OK (%d assertions)", passed))

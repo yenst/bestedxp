@@ -24,7 +24,10 @@ for flavor in _forever_; do
         ln -s "$repo" "$addons/BestedXP"
     else
         mkdir "$addons/BestedXP"
-        cp -r "$repo"/BestedXP.toc "$repo"/Bindings.xml "$repo"/*.lua "$repo"/Media "$addons/BestedXP/"
+        cp -r "$repo"/BestedXP.toc "$repo"/Bindings.xml "$repo"/embeds.xml "$repo"/*.lua "$repo"/Media "$addons/BestedXP/"
+        if [[ -d "$repo/Libs" ]]; then
+            cp -r "$repo/Libs" "$addons/BestedXP/"
+        fi
     fi
     echo "$mode: $addons/BestedXP"
     installed=$((installed + 1))

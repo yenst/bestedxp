@@ -28,8 +28,9 @@ local BODY_PAD_Y = 6
 local SCROLL_STEP = 28
 
 local frame
-local header, titleText, stepBadge, prevBtn, nextBtn, guideBtn, importBtn, minBtn
+local header, titleText, stepBadge, prevBtn, nextBtn, guideBtn, importBtn, minBtn, closeOrb
 local headerLine, accentBar
+local headerHoverToken = 0
 local partyTabBar, partyTabLine, partyGuideSubText
 local sideFrame, sideHeader, sideAccentBar, sideHeaderLine, sideIconBg, sideIcon, sideInitial, sideTitle, sideDockBtn, sideCloseBtn
 local sideBody, sideScrollClip, sideScrollContent, sideScrollBar, sidePreviewText
@@ -119,7 +120,7 @@ local function syncQuestTracker(hasGuide)
         hasGuide = g ~= nil and not g.empty and (st.totalSteps or 0) > 0
     end
 
-    local shouldHide = (ns.db and ns.db.enabled ~= false and ns.db.replaceQuestTracker == true)
+    local shouldHide = (ns.IsEffectivelyEnabled() and ns.db and ns.db.replaceQuestTracker == true)
         and hasGuide == true
         and not unlockActive
 
@@ -411,6 +412,63 @@ local function normalizeAnchor(point, relPoint, x, y, height)
     return ns.NormalizeTopAnchor(point, relPoint, x, y, height)
 end
 
+local function positionCloseOrb(up)
+    if not (closeOrb and header) then
+        return
+    end
+    closeOrb:ClearAllPoints()
+    if up then
+        closeOrb:SetPoint("CENTER", header, "BOTTOMRIGHT", 2, -2)
+    else
+        closeOrb:SetPoint("CENTER", header, "TOPRIGHT", 2, 2)
+    end
+end
+
+local function isMouseOverHeaderArea()
+    if header and header.IsMouseOver and header:IsMouseOver() then
+        return true
+    end
+    if closeOrb and closeOrb:IsShown() and closeOrb.IsMouseOver and closeOrb:IsMouseOver() then
+        return true
+    end
+    return false
+end
+
+local function hideCloseOrbImmediately()
+    headerHoverToken = headerHoverToken + 1
+    if closeOrb then
+        closeOrb:Hide()
+    end
+end
+
+local function showCloseOrb()
+    if not closeOrb or unlockActive or resizing then
+        return
+    end
+    headerHoverToken = headerHoverToken + 1
+    closeOrb:Show()
+end
+
+local function scheduleHideCloseOrb()
+    if not closeOrb or not closeOrb:IsShown() then
+        return
+    end
+    headerHoverToken = headerHoverToken + 1
+    local token = headerHoverToken
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0.08, function()
+            if token ~= headerHoverToken then
+                return
+            end
+            if closeOrb and not isMouseOverHeaderArea() then
+                closeOrb:Hide()
+            end
+        end)
+    elseif not isMouseOverHeaderArea() then
+        closeOrb:Hide()
+    end
+end
+
 local function applyChromeLayout(showTabBar)
     if not (frame and header and headerLine and body) then
         return
@@ -469,6 +527,7 @@ local function applyChromeLayout(showTabBar)
             body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -BODY_PAD_X, BODY_PAD_Y)
         end
     end
+    positionCloseOrb(up)
 end
 
 local function savePosition(point, relPoint, x, y)
@@ -1649,7 +1708,7 @@ local function renderSidePanel(partyList, partyCount, guide, replaceNpc, maxH)
 
     local previewOnly = (pinnedCount == 0 and sideUnlockActive)
     if (pinnedCount == 0 and not previewOnly)
-        or (not previewOnly and ((frame and not frame:IsShown()) or (ns.db and ns.db.enabled == false)))
+        or (not previewOnly and ((frame and not frame:IsShown()) or not ns.IsEffectivelyEnabled()))
     then
         hideSidePanel()
         return
@@ -2386,13 +2445,14 @@ local function onUnlockModeChanged(active)
     end
     if unlockActive then
         wasShownBeforeUnlock = frame:IsShown() == true
+        hideCloseOrbImmediately()
         renderLayout()
         frame:Show()
         return
     end
     ensureAnchored(true)
     renderLayout()
-    if not wasShownBeforeUnlock and ns.db and not ns.db.enabled then
+    if not wasShownBeforeUnlock and not ns.IsEffectivelyEnabled() then
         frame:Hide()
     end
 end
@@ -2483,6 +2543,9 @@ end
 
 function Card.Refresh()
     if not frame then
+        return
+    end
+    if not frame:IsShown() and not unlockActive and not sideUnlockActive then
         return
     end
     renderLayout()
@@ -2578,6 +2641,10 @@ function Card.Show()
 end
 
 function Card.Hide()
+    hideCloseOrbImmediately()
+    if guidePopup and guidePopup:IsShown() then
+        guidePopup:Hide()
+    end
     if frame then
         frame:Hide()
     end
@@ -2590,9 +2657,10 @@ function Card.SetCombatHidden(inCombat)
         return
     end
     if ns.db and ns.db.hideInCombat and inCombat then
+        hideCloseOrbImmediately()
         frame:Hide()
         hideSidePanel()
-    elseif ns.db and ns.db.enabled then
+    elseif ns.IsEffectivelyEnabled() then
         frame:Show()
         renderLayout()
     end
@@ -2675,18 +2743,29 @@ end
 
 -- Build frame once ----------------------------------------------------------
 
-function Card.Init()
-    if frame then
-        return frame
-    end
+local function attachHeaderTooltip(btn, text)
+    btn:HookScript("OnEnter", function(self)
+        if GameTooltip and not (GameTooltip.IsForbidden and GameTooltip:IsForbidden()) then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(text, 1, 1, 1)
+            GameTooltip:Show()
+        end
+    end)
+    btn:HookScript("OnLeave", function(self)
+        if GameTooltip and not (GameTooltip.IsForbidden and GameTooltip:IsForbidden()) then
+            if GameTooltip:GetOwner() == self then
+                GameTooltip:Hide()
+            end
+        end
+    end)
+end
 
-    frame = W.Panel(UIParent, Theme.bg, Theme.border)
-    frame:SetFrameStrata("MEDIUM")
-    frame:SetClampedToScreen(true)
-    frame:SetMovable(true)
-    frame:EnableMouse(true)
-    frame:SetSize(cardWidth(), cardMaxHeight())
+local function bindHeaderHover(target)
+    target:HookScript("OnEnter", showCloseOrb)
+    target:HookScript("OnLeave", scheduleHideCloseOrb)
+end
 
+local function buildHeaderBar()
     header = CreateFrame("Frame", nil, frame)
     frame.header = header
     header:SetHeight(HEADER_HEIGHT)
@@ -2709,6 +2788,7 @@ function Card.Init()
         if ns.db and ns.db.locked then
             return
         end
+        hideCloseOrbImmediately()
         frame:StartMoving()
     end)
     header:SetScript("OnDragStop", function()
@@ -2716,6 +2796,119 @@ function Card.Init()
         pinAnchorCorner()
         saveCurrentPoint()
     end)
+    header:SetScript("OnMouseUp", function(_, button)
+        if button == "RightButton" and ns.Settings and ns.Settings.Toggle then
+            ns.Settings.Toggle()
+        end
+    end)
+    header:SetScript("OnEnter", showCloseOrb)
+    header:SetScript("OnLeave", scheduleHideCloseOrb)
+
+    minBtn = W.IconButton(header, W.EUI_ICONS.collapse, "-", 18, 10, function() Card.ToggleMinimized() end)
+    minBtn:SetPoint("RIGHT", -5, 0)
+    attachHeaderTooltip(minBtn, "Collapse / Expand")
+    bindHeaderHover(minBtn)
+
+    importBtn = W.IconButton(header, W.EUI_ICONS.import, "I", 18, 11, function()
+        if ns.Importer then
+            ns.Importer.Toggle()
+        end
+    end)
+    importBtn:SetPoint("RIGHT", minBtn, "LEFT", -2, 0)
+    attachHeaderTooltip(importBtn, "Import Guides")
+    bindHeaderHover(importBtn)
+
+    guideBtn = W.IconButton(header, W.EUI_ICONS.guides, "G", 18, 12, function() Card.ToggleGuidePicker() end)
+    guideBtn:SetPoint("RIGHT", importBtn, "LEFT", -2, 0)
+    attachHeaderTooltip(guideBtn, "Select Guide")
+    bindHeaderHover(guideBtn)
+
+    nextBtn = W.IconButton(header, W.EUI_ICONS.next, ">", 18, 10, function(_, button)
+        if button == "RightButton" then
+            Killer.SkipCurrentStep()
+        else
+            Killer.StepDelta(1)
+        end
+    end)
+    nextBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    nextBtn:SetPoint("RIGHT", guideBtn, "LEFT", -2, 0)
+    attachHeaderTooltip(nextBtn, "Next Step (Right-click: Skip)")
+    bindHeaderHover(nextBtn)
+
+    prevBtn = W.IconButton(header, W.EUI_ICONS.prev, "<", 18, 10, function() Killer.StepDelta(-1) end)
+    prevBtn:SetPoint("RIGHT", nextBtn, "LEFT", -1, 0)
+    attachHeaderTooltip(prevBtn, "Previous Step")
+    bindHeaderHover(prevBtn)
+
+    stepBadge = W.Text(header, 10, Theme.accent, "RIGHT")
+    stepBadge:SetPoint("RIGHT", prevBtn, "LEFT", -5, 0)
+
+    local logoBtn = CreateFrame("Button", nil, header)
+    logoBtn:SetSize(18, 18)
+    logoBtn:SetPoint("LEFT", 7, 0)
+    local logoTex = logoBtn:CreateTexture(nil, "ARTWORK")
+    logoTex:SetAllPoints()
+    logoTex:SetTexture(W.LOGO_TEXTURE)
+    logoBtn:SetScript("OnClick", function() Card.ToggleMinimized() end)
+    attachHeaderTooltip(logoBtn, ns.TITLE .. " (Click to collapse)")
+    bindHeaderHover(logoBtn)
+
+    closeOrb = W.CloseOrb(header, 16, function(self)
+        if GameTooltip and not (GameTooltip.IsForbidden and GameTooltip:IsForbidden()) then
+            if GameTooltip:GetOwner() == self then
+                GameTooltip:Hide()
+            end
+        end
+        hideCloseOrbImmediately()
+        if ns.SetVisible then
+            ns.SetVisible(false, true)
+        else
+            if ns.db then
+                ns.db.enabled = false
+            end
+            Card.Hide()
+        end
+    end)
+    frame.closeOrb = closeOrb
+    closeOrb:SetFrameLevel((header:GetFrameLevel() or 1) + 6)
+    closeOrb:Hide()
+    closeOrb:HookScript("OnEnter", function(self)
+        showCloseOrb()
+        if GameTooltip and not (GameTooltip.IsForbidden and GameTooltip:IsForbidden()) then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText("Close " .. ns.TITLE, 1, 1, 1)
+            GameTooltip:AddLine("Click minimap icon or type /bxp to reopen", 0.7, 0.7, 0.7)
+            GameTooltip:Show()
+        end
+    end)
+    closeOrb:HookScript("OnLeave", function(self)
+        if GameTooltip and not (GameTooltip.IsForbidden and GameTooltip:IsForbidden()) then
+            if GameTooltip:GetOwner() == self then
+                GameTooltip:Hide()
+            end
+        end
+        scheduleHideCloseOrb()
+    end)
+
+    titleText = W.Text(header, 12, Theme.text)
+    titleText:SetPoint("LEFT", logoBtn, "RIGHT", 6, 0)
+    titleText:SetPoint("RIGHT", stepBadge, "LEFT", -6, 0)
+    titleText:SetText(ns.TITLE)
+end
+
+function Card.Init()
+    if frame then
+        return frame
+    end
+
+    frame = W.Panel(UIParent, Theme.bg, Theme.border)
+    frame:SetFrameStrata("MEDIUM")
+    frame:SetClampedToScreen(true)
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:SetSize(cardWidth(), cardMaxHeight())
+
+    buildHeaderBar()
 
     -- Hold right-click drag on frame to resize width & maxHeight directly
     frame:SetScript("OnMouseDown", function(_, button)
@@ -2748,77 +2941,6 @@ function Card.Init()
             saveCurrentPoint()
         end
     end)
-
-    local function attachHeaderTooltip(btn, text)
-        btn:HookScript("OnEnter", function(self)
-            if GameTooltip and not (GameTooltip.IsForbidden and GameTooltip:IsForbidden()) then
-                GameTooltip:SetOwner(self, "ANCHOR_TOP")
-                GameTooltip:SetText(text, 1, 1, 1)
-                GameTooltip:Show()
-            end
-        end)
-        btn:HookScript("OnLeave", function(self)
-            if GameTooltip and not (GameTooltip.IsForbidden and GameTooltip:IsForbidden()) then
-                if GameTooltip:GetOwner() == self then
-                    GameTooltip:Hide()
-                end
-            end
-        end)
-    end
-
-    header:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" and ns.Settings and ns.Settings.Toggle then
-            ns.Settings.Toggle()
-        end
-    end)
-
-    minBtn = W.IconButton(header, W.EUI_ICONS.collapse, "-", 18, 10, function() Card.ToggleMinimized() end)
-    minBtn:SetPoint("RIGHT", -5, 0)
-    attachHeaderTooltip(minBtn, "Collapse / Expand")
-
-    importBtn = W.IconButton(header, W.EUI_ICONS.import, "I", 18, 11, function()
-        if ns.Importer then
-            ns.Importer.Toggle()
-        end
-    end)
-    importBtn:SetPoint("RIGHT", minBtn, "LEFT", -2, 0)
-    attachHeaderTooltip(importBtn, "Import Guides")
-
-    guideBtn = W.IconButton(header, W.EUI_ICONS.guides, "G", 18, 12, function() Card.ToggleGuidePicker() end)
-    guideBtn:SetPoint("RIGHT", importBtn, "LEFT", -2, 0)
-    attachHeaderTooltip(guideBtn, "Select Guide")
-
-    nextBtn = W.IconButton(header, W.EUI_ICONS.next, ">", 18, 10, function(_, button)
-        if button == "RightButton" then
-            Killer.SkipCurrentStep()
-        else
-            Killer.StepDelta(1)
-        end
-    end)
-    nextBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    nextBtn:SetPoint("RIGHT", guideBtn, "LEFT", -2, 0)
-    attachHeaderTooltip(nextBtn, "Next Step (Right-click: Skip)")
-
-    prevBtn = W.IconButton(header, W.EUI_ICONS.prev, "<", 18, 10, function() Killer.StepDelta(-1) end)
-    prevBtn:SetPoint("RIGHT", nextBtn, "LEFT", -1, 0)
-    attachHeaderTooltip(prevBtn, "Previous Step")
-
-    stepBadge = W.Text(header, 10, Theme.accent, "RIGHT")
-    stepBadge:SetPoint("RIGHT", prevBtn, "LEFT", -5, 0)
-
-    local logoBtn = CreateFrame("Button", nil, header)
-    logoBtn:SetSize(18, 18)
-    logoBtn:SetPoint("LEFT", 7, 0)
-    local logoTex = logoBtn:CreateTexture(nil, "ARTWORK")
-    logoTex:SetAllPoints()
-    logoTex:SetTexture(W.LOGO_TEXTURE)
-    logoBtn:SetScript("OnClick", function() Card.ToggleMinimized() end)
-    attachHeaderTooltip(logoBtn, ns.TITLE .. " (Click to collapse)")
-
-    titleText = W.Text(header, 12, Theme.text)
-    titleText:SetPoint("LEFT", logoBtn, "RIGHT", 6, 0)
-    titleText:SetPoint("RIGHT", stepBadge, "LEFT", -6, 0)
-    titleText:SetText(ns.TITLE)
 
     headerLine = W.Line(frame, Theme.hairline)
     headerLine:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, 0)
@@ -2908,8 +3030,10 @@ function Card.Init()
     registerWithEllesmere()
     renderLayout()
 
-    if ns.db and not ns.db.enabled then
+    if not ns.IsEffectivelyEnabled() then
         frame:Hide()
+        hideSidePanel()
+        syncQuestTracker(false)
     end
 
     return frame
