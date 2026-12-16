@@ -10,7 +10,7 @@ ns.W = W
 W.FLAT = "Interface\\Buttons\\WHITE8X8"
 W.TITLE_BAR_HEIGHT = 25
 W.LOGO_TEXTURE = "Interface\\AddOns\\BestedXP\\Media\\icon"
-W.EUI_ICONS = {
+local euiIcons = {
     prev = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-left.png",
     next = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-right.png",
     guides = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-directions.png",
@@ -21,7 +21,6 @@ W.EUI_ICONS = {
 }
 
 local ICON_CROP = 0.07
-local CLOSE_ATLAS = "uitools-icon-close"
 local SCROLL_TRACK_WIDTH = 6
 local SCROLL_THUMB_WIDTH = 4
 local SCROLL_MIN_THUMB = 18
@@ -29,8 +28,13 @@ local SCROLL_MIN_THUMB = 18
 local trackedFonts = setmetatable({}, { __mode = "k" })
 local trackedAccents = {}
 
-local function hasAtlas(name)
-    return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) ~= nil
+local standaloneIcons = {}
+for name in pairs(euiIcons) do
+    standaloneIcons[name] = "Interface\\AddOns\\BestedXP\\Media\\Icons\\" .. name .. ".tga"
+end
+
+local function iconPath(name)
+    return Theme.ellesmere and euiIcons[name] or standaloneIcons[name]
 end
 
 local function disablePixelSnap(tex)
@@ -306,9 +310,7 @@ function W.HeaderButton(parent, label, size, onClick)
     return btn
 end
 
--- Flat icon button that uses EllesmereUI's crisp media/icons textures when
--- EllesmereUI is loaded, falling back to a clean text glyph standalone.
-function W.IconButton(parent, iconPath, fallbackText, btnSize, iconSize, onClick)
+function W.IconButton(parent, name, btnSize, iconSize, onClick)
     local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(btnSize or 18, btnSize or 18)
     btn.hover = makeSolid(btn, "BACKGROUND", Theme.hoverWash, -2)
@@ -320,39 +322,18 @@ function W.IconButton(parent, iconPath, fallbackText, btnSize, iconSize, onClick
     tex:SetVertexColor(1, 1, 1, 0.58)
     btn.icon = tex
 
-    local label = W.Text(btn, 11, Theme.muted, "CENTER")
-    label:SetPoint("CENTER")
-    btn.label = label
-
-    local function applyIcon(path, fallback)
-        if Theme.ellesmere and type(path) == "string" and path ~= "" then
-            tex:SetTexture(path)
-            tex:Show()
-            label:Hide()
-        else
-            tex:Hide()
-            label:SetText(fallback or "")
-            label:Show()
-        end
+    function btn:SetIcon(key)
+        tex:SetTexture(iconPath(key))
     end
-
-    function btn:SetIcon(path, fallback)
-        self._iconPath = path
-        self._fallback = fallback
-        applyIcon(path, fallback)
-    end
-
-    btn:SetIcon(iconPath, fallbackText)
+    btn:SetIcon(name)
 
     btn:SetScript("OnEnter", function(self)
         self.hover:Show()
         tex:SetVertexColor(1, 1, 1, 0.96)
-        label:SetTextColor(unpack(Theme.text))
     end)
     btn:SetScript("OnLeave", function(self)
         self.hover:Hide()
         tex:SetVertexColor(1, 1, 1, 0.58)
-        label:SetTextColor(unpack(Theme.muted))
     end)
     if onClick then
         btn:SetScript("OnClick", onClick)
@@ -361,42 +342,7 @@ function W.IconButton(parent, iconPath, fallbackText, btnSize, iconSize, onClick
 end
 
 function W.CloseButton(parent, size, onClick)
-    local btn = CreateFrame("Button", nil, parent)
-    btn:SetSize(size or 18, size or 18)
-    btn.hover = makeSolid(btn, "BACKGROUND", Theme.hoverWash, -2)
-    btn.hover:Hide()
-    if hasAtlas(CLOSE_ATLAS) then
-        local glyph = btn:CreateTexture(nil, "OVERLAY")
-        glyph:SetAtlas(CLOSE_ATLAS, false)
-        glyph:SetSize(10, 10)
-        glyph:SetPoint("CENTER")
-        glyph:SetVertexColor(1, 1, 1, 0.55)
-        btn.glyph = glyph
-        btn:SetScript("OnEnter", function(self)
-            self.hover:Show()
-            self.glyph:SetVertexColor(1, 1, 1, 0.95)
-        end)
-        btn:SetScript("OnLeave", function(self)
-            self.hover:Hide()
-            self.glyph:SetVertexColor(1, 1, 1, 0.55)
-        end)
-    else
-        btn.label = W.Text(btn, 11, Theme.muted, "CENTER")
-        btn.label:SetPoint("CENTER")
-        btn.label:SetText("x")
-        btn:SetScript("OnEnter", function(self)
-            self.hover:Show()
-            self.label:SetTextColor(unpack(Theme.text))
-        end)
-        btn:SetScript("OnLeave", function(self)
-            self.hover:Hide()
-            self.label:SetTextColor(unpack(Theme.muted))
-        end)
-    end
-    if onClick then
-        btn:SetScript("OnClick", onClick)
-    end
-    return btn
+    return W.IconButton(parent, "close", size, 10, onClick)
 end
 
 local CIRCLE_MASK = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
@@ -439,42 +385,18 @@ function W.CloseOrb(parent, size, onClick)
     glyph:SetPoint("CENTER", 0, 0)
     btn.glyph = glyph
 
-    local label = W.Text(btn, 10, Theme.muted, "CENTER")
-    label:SetPoint("CENTER", 0, 1)
-    label:SetText("x")
-    btn.label = label
-
-    local function syncGlyph()
-        if Theme.ellesmere and W.EUI_ICONS.close then
-            glyph:SetTexture(W.EUI_ICONS.close)
-            glyph:SetVertexColor(1, 1, 1, 0.72)
-            glyph:Show()
-            label:Hide()
-        elseif hasAtlas(CLOSE_ATLAS) then
-            glyph:SetAtlas(CLOSE_ATLAS, false)
-            glyph:SetVertexColor(1, 1, 1, 0.72)
-            glyph:Show()
-            label:Hide()
-        else
-            glyph:Hide()
-            label:Show()
-            label:SetTextColor(1, 1, 1, 0.72)
-        end
-    end
-    syncGlyph()
-    W.TrackAccent(syncGlyph)
+    glyph:SetTexture(iconPath("close"))
+    glyph:SetVertexColor(1, 1, 1, 0.72)
 
     btn:SetScript("OnEnter", function()
         ring:SetColorTexture(Theme.warn[1], Theme.warn[2], Theme.warn[3], 1)
         fill:SetColorTexture(0.24, 0.09, 0.09, 0.98)
         glyph:SetVertexColor(1, 1, 1, 1)
-        label:SetTextColor(1, 1, 1, 1)
     end)
     btn:SetScript("OnLeave", function()
         ring:SetColorTexture(0.36, 0.36, 0.40, 0.96)
         fill:SetColorTexture(0.08, 0.08, 0.09, 0.98)
         glyph:SetVertexColor(1, 1, 1, 0.72)
-        label:SetTextColor(1, 1, 1, 0.72)
     end)
     if onClick then
         btn:SetScript("OnClick", onClick)

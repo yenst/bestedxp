@@ -25,6 +25,10 @@ function Minimap.Init()
                 if ns.Settings and ns.Settings.Toggle then
                     ns.Settings.Toggle()
                 end
+            elseif IsShiftKeyDown and IsShiftKeyDown() then
+                if ns.Mover then
+                    ns.Mover.Toggle()
+                end
             else
                 if ns.ToggleVisible then
                     ns.ToggleVisible()
@@ -40,6 +44,7 @@ function Minimap.Init()
             else
                 tooltip:AddLine("Left-click to show BestedXP", 0.7, 0.7, 0.7)
             end
+            tooltip:AddLine("Shift-click to move elements", 0.55, 0.55, 0.55)
             tooltip:AddLine("Right-click for Settings", 0.55, 0.55, 0.55)
         end,
     })

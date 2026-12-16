@@ -220,7 +220,7 @@ function ns.PrintDebug()
 end
 
 local function printHelp()
-    ns.Print("Commands: /bxp bench | perf | debug | settings | guides | import | party [minimal|tabs] | testparty | next | prev | skip | min | minimap | show | hide | toggle | lock | reset")
+    ns.Print("Commands: /bxp bench | perf | debug | settings | guides | import | party [minimal|tabs] | testparty | next | prev | skip | min | minimap | show | hide | toggle | move | lock | reset")
 end
 
 local function handleSlash(msg)
@@ -283,6 +283,10 @@ local function handleSlash(msg)
         ns.SetVisible(false)
     elseif cmd == "toggle" then
         ns.ToggleVisible()
+    elseif cmd == "move" or cmd == "unlock" or cmd == "mover" then
+        if ns.Mover then
+            ns.Mover.Toggle()
+        end
     elseif cmd == "lock" then
         Card.ToggleLock()
     elseif cmd == "tracker" then
@@ -290,10 +294,14 @@ local function handleSlash(msg)
         Card.SyncQuestTracker()
         ns.Print(ns.db.replaceQuestTracker and "Quest tracker hidden while a guide is active." or "Quest tracker restored.")
     elseif cmd == "reset" then
-        Card.ResetPosition()
-        Items.ResetPosition()
-        Arrow.ResetPosition()
-        ns.Print("Card, Quest Items, and Arrow positions reset.")
+        if ns.Mover then
+            ns.Mover.ResetAll()
+        else
+            Card.ResetPosition()
+            Items.ResetPosition()
+            Arrow.ResetPosition()
+            ns.Print("Card, Quest Items, and Arrow positions reset.")
+        end
     elseif cmd == "kill" or cmd == "reattach" then
         Killer.Attach()
         ns.PrintPerf()
@@ -390,6 +398,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "SPELL_UPDATE_COOLDOWN" or event == "BAG_UPDATE_COOLDOWN" then
         Items.UpdateCooldowns()
     elseif event == "PLAYER_REGEN_DISABLED" then
+        if ns.Mover then
+            ns.Mover.OnCombatStart()
+        end
         Card.SetCombatHidden(true)
     elseif event == "PLAYER_REGEN_ENABLED" then
         Card.SetCombatHidden(false)

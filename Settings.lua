@@ -46,6 +46,9 @@ function SettingsUI.Refresh()
     for i = 1, #syncers do
         pcall(syncers[i])
     end
+    if ns.Mover and ns.Mover.IsActive() then
+        ns.Mover.RefreshOverlays()
+    end
 end
 
 local function addSlider(parent, x, y, width, label, minVal, maxVal, step, fmtFn, getVal, onChange)
@@ -255,13 +258,29 @@ local function buildWidgetsTab(page, colW)
     bindNote:SetText("Bind 'Use Active Quest Item 1' and 'Skip Current Step' under Options -> Keybindings -> AddOns -> BestedXP.")
     y = y - 34
 
-    local resetBtn = W.Button(page, "Reset Positions", 124, 22, function()
-        ns.Card.ResetPosition()
-        ns.Items.ResetPosition()
-        ns.Arrow.ResetPosition()
-        ns.Print("Card, Quest Items, and Arrow positions reset.")
+    local moveBtn = W.Button(page, "Move Elements", 124, 22, function()
+        if ns.Mover then
+            ns.Mover.Toggle()
+        end
     end)
-    resetBtn:SetPoint("TOPLEFT", page, "TOPLEFT", leftX, y)
+    moveBtn:SetPoint("TOPLEFT", page, "TOPLEFT", leftX, y)
+    addSync(function()
+        local active = ns.Mover and ns.Mover.IsActive()
+        moveBtn.label:SetText(active and "Done Moving" or "Move Elements")
+        moveBtn:SetSelected(active == true, Theme.text)
+    end)
+
+    local resetBtn = W.Button(page, "Reset Positions", 124, 22, function()
+        if ns.Mover then
+            ns.Mover.ResetAll()
+        else
+            ns.Card.ResetPosition()
+            ns.Items.ResetPosition()
+            ns.Arrow.ResetPosition()
+            ns.Print("Card, Quest Items, and Arrow positions reset.")
+        end
+    end)
+    resetBtn:SetPoint("LEFT", moveBtn, "RIGHT", 8, 0)
     y = y - 28
 
     local ry = 0
@@ -525,7 +544,9 @@ local function buildWindow()
     sub:SetWordWrap(true)
     sub:SetPoint("TOPLEFT", win, "TOPLEFT", PAD, -34)
     sub:SetPoint("RIGHT", win, "RIGHT", -PAD, 0)
-    sub:SetText("Position & size are also adjustable in EllesmereUI Unlock Mode.")
+    sub:SetText(Theme.ellesmere
+        and "Use Move Mode (/bxp move) or EllesmereUI Unlock Mode to reposition all elements."
+        or "Use Move Mode (/bxp move) to reposition all elements.")
 
     local neededH = populateTabbedBody(win, -56, colW)
     win:SetHeight(math.max(360, neededH))
@@ -569,7 +590,9 @@ function SettingsUI.RegisterNative()
     desc:SetWordWrap(true)
     desc:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -40)
     desc:SetPoint("RIGHT", panel, "RIGHT", -PAD, 0)
-    desc:SetText("Ultra-lightweight EllesmereUI frontend & runtime module killer for RestedXP Guides. Position & size are also adjustable in EllesmereUI Unlock Mode.")
+    desc:SetText(Theme.ellesmere
+        and "Ultra-lightweight EllesmereUI frontend & runtime module killer for RestedXP Guides. Use Move Mode (/bxp move) or EllesmereUI Unlock Mode to reposition elements."
+        or "Ultra-lightweight frontend & runtime module killer for RestedXP Guides. Use Move Mode (/bxp move) to reposition all elements.")
 
     populateTabbedBody(panel, -74, 248)
 

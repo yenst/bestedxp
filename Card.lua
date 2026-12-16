@@ -57,7 +57,11 @@ local contentHeight = 0
 local sideScrollOffset = 0
 local sideContentHeight = 0
 local lastSideCardCount = 0
+local euiSideUnlockActive = false
+local moveSideUnlockActive = false
 local sideUnlockActive = false
+local euiUnlockActive = false
+local moveUnlockActive = false
 local unlockActive = false
 local wasShownBeforeUnlock = false
 local resizing = false
@@ -666,7 +670,7 @@ local function acquireBanner(idx)
     b.tag = W.Text(b, math.max(8, fs - 2), Theme.sticky, "RIGHT")
     b.tag:SetPoint("RIGHT", -6, 0)
 
-    b.dismiss = W.IconButton(b, W.EUI_ICONS.close, "x", 14, 9, function(self)
+    b.dismiss = W.IconButton(b, "close", 14, 9, function(self)
         local parent = self:GetParent()
         if parent and parent.step then
             Killer.DismissStickyStep(parent.step)
@@ -1539,7 +1543,7 @@ local function ensureSidePanel()
         positionSidePanel()
     end)
 
-    sideCloseBtn = W.IconButton(sideHeader, W.EUI_ICONS.close, "x", 16, 9, function()
+    sideCloseBtn = W.IconButton(sideHeader, "close", 16, 9, function()
         for k in pairs(expandedParty) do
             expandedParty[k] = nil
         end
@@ -1547,7 +1551,7 @@ local function ensureSidePanel()
     end)
     sideCloseBtn:SetPoint("RIGHT", -4, 0)
 
-    sideDockBtn = W.IconButton(sideHeader, W.EUI_ICONS.prev, "<", 16, 9, function()
+    sideDockBtn = W.IconButton(sideHeader, "prev", 16, 9, function()
         Card.RedockSidePanel()
     end)
     sideDockBtn:SetPoint("RIGHT", sideCloseBtn, "LEFT", -2, 0)
@@ -1638,7 +1642,7 @@ local function acquireSideMemberHdr(idx)
     h.initial:SetPoint("CENTER", 0, 0)
     h.initial:Hide()
 
-    h.close = W.IconButton(h, W.EUI_ICONS.close, "x", 14, 8, function(self)
+    h.close = W.IconButton(h, "close", 14, 8, function(self)
         local parent = self:GetParent()
         if parent and parent.shortName then
             expandedParty[parent.shortName] = nil
@@ -2244,9 +2248,9 @@ renderLayout = function()
     applyChromeLayout(showTabBar)
     frame:SetWidth(w)
     if minimized then
-        minBtn:SetIcon(up and W.EUI_ICONS.collapse or W.EUI_ICONS.expand, "+")
+        minBtn:SetIcon(up and "collapse" or "expand")
     else
-        minBtn:SetIcon(up and W.EUI_ICONS.expand or W.EUI_ICONS.collapse, "-")
+        minBtn:SetIcon(up and "expand" or "collapse")
     end
 
     syncQuestTracker(hasGuide)
@@ -2257,7 +2261,11 @@ renderLayout = function()
         headerLine:Hide()
         if partyTabBar then partyTabBar:Hide() end
         if partyTabLine then partyTabLine:Hide() end
-        hideSidePanel()
+        if sideUnlockActive then
+            renderSidePanel(partyList, partyCount, state, maxH)
+        else
+            hideSidePanel()
+        end
         setCardHeight(HEADER_HEIGHT + 2)
         return
     end
@@ -2384,10 +2392,14 @@ renderLayout = function()
     renderSidePanel(partyList, partyCount, state, maxH)
 end
 
--- EllesmereUI Unlock Mode integration (exact Raccoon contract) --------------
+-- EllesmereUI Unlock Mode & Standalone Mover integration --------------------
 
-local function onUnlockModeChanged(active)
-    unlockActive = active == true
+local function syncUnlockState()
+    local nextActive = euiUnlockActive or moveUnlockActive
+    if nextActive == unlockActive then
+        return
+    end
+    unlockActive = nextActive
     if not frame then
         return
     end
@@ -2405,12 +2417,87 @@ local function onUnlockModeChanged(active)
     end
 end
 
-local function onSideUnlockModeChanged(active)
-    sideUnlockActive = active == true
+local function syncSideUnlockState()
+    local nextActive = euiSideUnlockActive or moveSideUnlockActive
+    if nextActive == sideUnlockActive then
+        return
+    end
+    sideUnlockActive = nextActive
     if not frame then
         return
     end
     renderLayout()
+end
+
+local function onUnlockModeChanged(active)
+    euiUnlockActive = active == true
+    if euiUnlockActive and ns.Mover then
+        ns.Mover.OnEllesmereUnlock(true)
+    end
+    syncUnlockState()
+end
+
+local function onSideUnlockModeChanged(active)
+    euiSideUnlockActive = active == true
+    if euiSideUnlockActive and ns.Mover then
+        ns.Mover.OnEllesmereUnlock(true)
+    end
+    syncSideUnlockState()
+end
+
+local function registerWithMover()
+    if not (ns.Mover and ns.Mover.Register) then
+        return
+    end
+    ns.Mover.Register({
+        key = "BestedXP_Card",
+        label = "Step Card",
+        resetHint = "Right-click to reset position",
+        getFrame = function() return frame end,
+        setUnlock = function(on)
+            moveUnlockActive = on == true
+            syncUnlockState()
+        end,
+        onDragStart = function(target)
+            hideCloseOrbImmediately()
+            target:StartMoving()
+        end,
+        onDragStop = function()
+            pinAnchorCorner()
+            saveCurrentPoint()
+            positionSidePanel()
+        end,
+        onReset = function()
+            if ns.db then
+                ns.db.pos = nil
+            end
+            applyPosition()
+            renderLayout()
+        end,
+    })
+    ns.Mover.Register({
+        key = "BestedXP_PartySide",
+        label = "Party Pop-Out",
+        resetHint = "Right-click to dock beside Step Card",
+        getFrame = function() return ensureSidePanel() end,
+        setUnlock = function(on)
+            moveSideUnlockActive = on == true
+            syncSideUnlockState()
+        end,
+        onDragStop = function(target)
+            if target and target.GetPoint and ns.db then
+                local p, _, rp, x, y = target:GetPoint(1)
+                if p then
+                    local np, nrp, nx, ny = ns.NormalizeTopAnchor(p, rp, x, y, target:GetHeight())
+                    ns.db.partySidePos = { point = np, relPoint = nrp, x = nx, y = ny }
+                end
+            end
+            positionSidePanel()
+        end,
+        onReset = function()
+            Card.RedockSidePanel()
+        end,
+    })
 end
 
 local function registerWithEllesmere()
@@ -2753,12 +2840,12 @@ local function buildHeaderBar()
     header:SetScript("OnEnter", showCloseOrb)
     header:SetScript("OnLeave", scheduleHideCloseOrb)
 
-    minBtn = W.IconButton(header, W.EUI_ICONS.collapse, "-", 18, 10, function() Card.ToggleMinimized() end)
+    minBtn = W.IconButton(header, "collapse", 18, 10, function() Card.ToggleMinimized() end)
     minBtn:SetPoint("RIGHT", -5, 0)
     attachHeaderTooltip(minBtn, "Collapse / Expand")
     bindHeaderHover(minBtn)
 
-    importBtn = W.IconButton(header, W.EUI_ICONS.import, "I", 18, 11, function()
+    importBtn = W.IconButton(header, "import", 18, 11, function()
         if ns.Importer then
             ns.Importer.Toggle()
         end
@@ -2767,12 +2854,12 @@ local function buildHeaderBar()
     attachHeaderTooltip(importBtn, "Import Guides")
     bindHeaderHover(importBtn)
 
-    guideBtn = W.IconButton(header, W.EUI_ICONS.guides, "G", 18, 12, function() Card.ToggleGuidePicker() end)
+    guideBtn = W.IconButton(header, "guides", 18, 12, function() Card.ToggleGuidePicker() end)
     guideBtn:SetPoint("RIGHT", importBtn, "LEFT", -2, 0)
     attachHeaderTooltip(guideBtn, "Select Guide")
     bindHeaderHover(guideBtn)
 
-    nextBtn = W.IconButton(header, W.EUI_ICONS.next, ">", 18, 10, function(_, button)
+    nextBtn = W.IconButton(header, "next", 18, 10, function(_, button)
         if button == "RightButton" then
             Killer.SkipCurrentStep()
         else
@@ -2784,7 +2871,7 @@ local function buildHeaderBar()
     attachHeaderTooltip(nextBtn, "Next Step (Right-click: Skip)")
     bindHeaderHover(nextBtn)
 
-    prevBtn = W.IconButton(header, W.EUI_ICONS.prev, "<", 18, 10, function() Killer.StepDelta(-1) end)
+    prevBtn = W.IconButton(header, "prev", 18, 10, function() Killer.StepDelta(-1) end)
     prevBtn:SetPoint("RIGHT", nextBtn, "LEFT", -1, 0)
     attachHeaderTooltip(prevBtn, "Previous Step")
     bindHeaderHover(prevBtn)
@@ -2977,6 +3064,7 @@ function Card.Init()
     applyBackgroundAlpha()
     applyFontSizes()
     registerWithEllesmere()
+    registerWithMover()
     renderLayout()
 
     if not ns.IsEffectivelyEnabled() then

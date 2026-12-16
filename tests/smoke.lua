@@ -574,7 +574,7 @@ check(#tocXmlFiles == 1 and tocXmlFiles[1] == "embeds.xml", "BestedXP.toc refere
 local embedsHandle = io.open(tocXmlFiles[1], "r")
 check(embedsHandle ~= nil, "embeds.xml exists on disk")
 if embedsHandle then embedsHandle:close() end
-check(#tocFiles == 11, "BestedXP.toc lists strictly 11 existing Lua files (no missing optional files)")
+check(#tocFiles == 12, "BestedXP.toc lists strictly 12 existing Lua files (no missing optional files)")
 
 for i = 1, #tocFiles do
     local chunk = assert(loadfile(tocFiles[i]))
@@ -1515,5 +1515,164 @@ check(ns.IsInstanceAutoHidden() == false and cardFrame:IsShown() == true,
     "Entering a 5-man dungeon keeps BestedXP visible")
 mockInInstance, mockInstanceType, mockInstanceMapID = false, "none", 0
 BestedXPDB.replaceQuestTracker = false
+
+-- Exercise both icon sets, including the card's runtime direction changes.
+do
+    local button = ns.W.IconButton(UIParent, "collapse")
+    check(button.icon:GetTexture() == "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-up3.png",
+        "EllesmereUI keeps its own icons")
+    local savedTheme = ns.Theme.ellesmere
+    ns.Theme.ellesmere = false
+    local base = "Interface\\AddOns\\BestedXP\\Media\\Icons\\"
+    for _, name in ipairs({"collapse", "expand", "prev", "next", "guides", "import", "close"}) do
+        button:SetIcon(name)
+        check(button.icon:GetTexture() == base .. name .. ".tga", "Standalone texture for " .. name)
+        local file = assert(io.open("Media/Icons/" .. name .. ".tga", "rb"))
+        check(file:seek("end") == 18 + 32*32*4, "Complete standalone TGA for " .. name)
+        file:close()
+    end
+    check(ns.W.CloseButton(UIParent).icon:GetTexture() == base .. "close.tga", "Standalone window close")
+    check(ns.W.CloseOrb(UIParent).glyph:GetTexture() == base .. "close.tga", "Standalone card close")
+    ns.Theme.ellesmere = savedTheme
+end
+
+-- 15. Standalone Move Mode (all 4 elements, EllesmereUI disabled & enabled) -
+check(ns.Mover ~= nil, "Mover module loaded")
+check(ns.Mover.IsActive() == false and ns.Mover.GetBar() == nil,
+    "Move Mode starts inactive with zero lazily created frames")
+
+-- Simulate EllesmereUI disabled, empty items/arrow/party, and direct dragging locked
+local savedEllesmereFlag = ns.Theme.ellesmere
+local savedActiveItems = mockRXP.activeItems
+local savedArrowElem = rxpArrow.element
+ns.Theme.ellesmere = false
+mockRXP.activeItems = {}
+rxpArrow.element = nil
+ns.Items.Refresh()
+ns.Arrow.Refresh()
+ns.Card.Refresh()
+BestedXPDB.locked = true
+check(itemsFrame:IsShown() == false and arrowFrame:IsShown() == false and ns.Card.IsSidePanelShown() == false,
+    "Empty Quest Items, Arrow, and Party Pop-Out are hidden before Move Mode")
+
+-- Toggle Move Mode on via /bxp move
+_G.SlashCmdList["BESTEDXP"]("move")
+check(ns.Mover.IsActive() == true, "/bxp move enables standalone Move Mode without EllesmereUI")
+local moverBar = ns.Mover.GetBar()
+check(moverBar ~= nil and moverBar:IsShown() == true, "Move Mode control bar shown")
+check(moverBar:GetScript("OnUpdate") == nil, "Move Mode control bar has zero OnUpdate")
+check(cardFrame:IsShown() == true and ns.Card.IsSidePanelShown() == true and itemsFrame:IsShown() == true and arrowFrame:IsShown() == true,
+    "Move Mode displays all 4 elements including previews when empty")
+check(ns.Arrow.IsTicking() == false, "Move Mode Arrow preview keeps OnUpdate detached (0 CPU)")
+
+local ovCard = ns.Mover.GetOverlay("BestedXP_Card")
+local ovParty = ns.Mover.GetOverlay("BestedXP_PartySide")
+local ovItems = ns.Mover.GetOverlay("BestedXP_Items")
+local ovArrow = ns.Mover.GetOverlay("BestedXP_Arrow")
+check(ovCard and ovCard:IsShown() and ovCard._strata == "HIGH" and ovCard:GetScript("OnUpdate") == nil,
+    "Step Card mover overlay shown at HIGH strata with zero OnUpdate")
+check(ovParty and ovParty:IsShown() and ovParty._strata == "HIGH",
+    "Party Pop-Out mover overlay shown at HIGH strata")
+check(ovItems and ovItems:IsShown() and ovItems._strata == "HIGH",
+    "Quest Items mover overlay shown at HIGH strata (above SecureActionButton children)")
+check(ovArrow and ovArrow:IsShown() and ovArrow._strata == "HIGH",
+    "Waypoint Arrow mover overlay shown at HIGH strata")
+
+-- Dragging each element works even while BestedXPDB.locked == true
+BestedXPDB.pos = nil
+ovCard:GetScript("OnDragStart")(ovCard)
+cardFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 120, -220)
+ovCard:GetScript("OnDragStop")(ovCard)
+check(BestedXPDB.pos ~= nil and BestedXPDB.pos.point == "TOPLEFT",
+    "Dragging Step Card overlay saves position even when direct dragging is locked")
+
+BestedXPDB.partySidePos = nil
+ovParty:GetScript("OnDragStart")(ovParty)
+ns.Card.GetSidePanelFrame():SetPoint("CENTER", UIParent, "CENTER", 140, 80)
+ovParty:GetScript("OnDragStop")(ovParty)
+check(BestedXPDB.partySidePos ~= nil and BestedXPDB.partySidePos.point == "TOP",
+    "Dragging Party Pop-Out overlay saves normalized TOP position")
+
+BestedXPDB.itemsPos = nil
+ovItems:GetScript("OnDragStart")(ovItems)
+itemsFrame:SetPoint("CENTER", UIParent, "CENTER", 55, -140)
+ovItems:GetScript("OnDragStop")(ovItems)
+check(BestedXPDB.itemsPos ~= nil and BestedXPDB.itemsPos.point == "CENTER" and BestedXPDB.itemsPos.x == 55 and BestedXPDB.itemsPos.y == -140,
+    "Dragging Quest Items overlay saves itemsPos")
+
+BestedXPDB.arrowPos = nil
+ovArrow:GetScript("OnDragStart")(ovArrow)
+arrowFrame:SetPoint("TOP", UIParent, "TOP", 12, -180)
+ovArrow:GetScript("OnDragStop")(ovArrow)
+check(BestedXPDB.arrowPos ~= nil and BestedXPDB.arrowPos.point == "TOP" and BestedXPDB.arrowPos.x == 12 and BestedXPDB.arrowPos.y == -180,
+    "Dragging Waypoint Arrow overlay saves arrowPos")
+
+-- Right-clicking individual overlays resets/redocks just that element
+ovItems:GetScript("OnMouseUp")(ovItems, "RightButton")
+check(BestedXPDB.itemsPos == nil and BestedXPDB.arrowPos ~= nil,
+    "Right-clicking Quest Items overlay resets only Quest Items")
+ovParty:GetScript("OnMouseUp")(ovParty, "RightButton")
+check(BestedXPDB.partySidePos == nil and BestedXPDB.pos ~= nil,
+    "Right-clicking Party Pop-Out overlay redocks only Party Pop-Out")
+
+-- Reset All button resets remaining positions
+moverBar.resetBtn:GetScript("OnClick")(moverBar.resetBtn)
+check(BestedXPDB.pos == nil and BestedXPDB.arrowPos == nil and BestedXPDB.itemsPos == nil and BestedXPDB.partySidePos == nil,
+    "Move Mode Reset All clears positions for all 4 elements")
+
+-- Esc (hiding UISpecialFrames BestedXPMoverBar) exits Move Mode and restores hidden previews
+moverBar:Hide()
+check(ns.Mover.IsActive() == false, "Hiding BestedXPMoverBar (Esc) exits Move Mode")
+check(ovCard:IsShown() == false and ovParty:IsShown() == false and ovItems:IsShown() == false and ovArrow:IsShown() == false,
+    "Exiting Move Mode hides all 4 overlays")
+check(itemsFrame:IsShown() == false and arrowFrame:IsShown() == false and ns.Card.IsSidePanelShown() == false,
+    "Exiting Move Mode re-hides empty preview elements")
+check(BestedXPDB.locked == true, "Exiting Move Mode preserves user's Lock direct dragging preference")
+
+-- Combat lockdown safety: refuse entering in combat & auto-close when entering combat
+inCombat = true
+_G.SlashCmdList["BESTEDXP"]("move")
+check(ns.Mover.IsActive() == false, "Move Mode refuses to activate during combat lockdown")
+inCombat = false
+
+_G.SlashCmdList["BESTEDXP"]("unlock")
+check(ns.Mover.IsActive() == true and itemsFrame:IsShown() == true, "/bxp unlock alias activates Move Mode")
+inCombat = true
+onEvent(eventFrame, "PLAYER_REGEN_DISABLED")
+check(ns.Mover.IsActive() == false and moverBar:IsShown() == false and ovItems:IsShown() == false,
+    "Entering combat automatically closes Move Mode and hides overlays immediately")
+inCombat = false
+onEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+check(itemsFrame:IsShown() == false, "Deferred Items refresh cleans up preview cleanly on PLAYER_REGEN_ENABLED")
+
+-- Shift-click minimap button toggles Move Mode
+local prevShift = _G.IsShiftKeyDown
+_G.IsShiftKeyDown = function() return true end
+ldbObjects["BestedXP"].OnClick(nil, "LeftButton")
+check(ns.Mover.IsActive() == true, "Shift-clicking minimap button enables Move Mode")
+ldbObjects["BestedXP"].OnClick(nil, "LeftButton")
+check(ns.Mover.IsActive() == false, "Shift-clicking minimap button again disables Move Mode")
+_G.IsShiftKeyDown = prevShift
+
+-- Coexistence with EllesmereUI Unlock Mode: standalone Move Mode yields cleanly
+ns.Theme.ellesmere = savedEllesmereFlag
+ns.Mover.SetActive(true, true)
+check(ns.Mover.IsActive() == true, "Standalone Move Mode activates cleanly with EllesmereUI present")
+for _, fn in pairs(unlockListeners) do fn(true) end
+check(ns.Mover.IsActive() == false and ovItems:IsShown() == false,
+    "EllesmereUI Unlock Mode automatically closes standalone Move Mode to avoid duplicate overlays")
+check(itemsFrame:IsShown() == true and arrowFrame:IsShown() == true and ns.Card.IsSidePanelShown() == true,
+    "EllesmereUI Unlock Mode keeps previews active after standalone Move Mode yields")
+for _, fn in pairs(unlockListeners) do fn(false) end
+check(itemsFrame:IsShown() == false and arrowFrame:IsShown() == false and ns.Card.IsSidePanelShown() == false,
+    "Exiting EllesmereUI Unlock Mode re-hides empty previews cleanly")
+
+-- Restore state
+BestedXPDB.locked = false
+mockRXP.activeItems = savedActiveItems
+rxpArrow.element = savedArrowElem
+ns.Items.Refresh()
+ns.Arrow.Refresh()
+ns.Card.Refresh()
 
 print(string.format("smoke tests OK (%d assertions)", passed))

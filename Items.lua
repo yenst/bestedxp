@@ -28,6 +28,8 @@ local frame
 local buttons = {}
 local activeList = {}
 local pendingCombatRefresh = false
+local euiUnlockActive = false
+local moveUnlockActive = false
 local unlockActive = false
 local pendingIconIDs = {}
 local hasPendingIcons = false
@@ -499,11 +501,50 @@ function Items.GetFrame()
     return frame
 end
 
--- EllesmereUI Unlock Mode ---------------------------------------------------
+-- EllesmereUI Unlock Mode & Standalone Mover --------------------------------
+
+local function syncUnlockState()
+    local nextActive = euiUnlockActive or moveUnlockActive
+    if nextActive == unlockActive then
+        return
+    end
+    unlockActive = nextActive
+    Items.Refresh()
+end
 
 local function onUnlockModeChanged(active)
-    unlockActive = active == true
-    Items.Refresh()
+    euiUnlockActive = active == true
+    if euiUnlockActive and ns.Mover then
+        ns.Mover.OnEllesmereUnlock(true)
+    end
+    syncUnlockState()
+end
+
+local function registerWithMover()
+    if not (ns.Mover and ns.Mover.Register) then
+        return
+    end
+    ns.Mover.Register({
+        key = "BestedXP_Items",
+        label = "Quest Items",
+        resetHint = "Right-click to reset position",
+        getFrame = function() return frame end,
+        setUnlock = function(on)
+            moveUnlockActive = on == true
+            syncUnlockState()
+        end,
+        onDragStop = function(target)
+            if target and target.GetPoint then
+                local point, _, relPoint, x, y = target:GetPoint(1)
+                if point then
+                    savePosition(point, relPoint or point, math.floor((x or 0) + 0.5), math.floor((y or 0) + 0.5))
+                end
+            end
+        end,
+        onReset = function()
+            Items.ResetPosition()
+        end,
+    })
 end
 
 local function registerWithEllesmere()
@@ -590,6 +631,7 @@ function Items.Init()
     applyPosition()
     Items.ApplyBackgroundAlpha()
     registerWithEllesmere()
+    registerWithMover()
     Items.Refresh()
     return frame
 end

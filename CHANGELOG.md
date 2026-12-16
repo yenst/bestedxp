@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.5
+
+- Use /bxp move or Shift-click the minimap button to position the Step Card, Party Pop-Out, Quest Items and Waypoint Arrow, even when hidden. Right-click a single overlay to reset it.
+- Navigation, guide selection, import and close buttons now use bundled icons without EllesmereUI.
+
 ## v0.3.4
 
 - On shared active steps, pinned cards, party tabs, and tooltips now show your guide's instructions alongside your teammate's progress. If BestedXP can't match the step and objectives, it shows the teammate's full text.
