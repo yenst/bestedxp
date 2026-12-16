@@ -27,6 +27,13 @@ check(ns.NormalizePartyPortraitSide("right") == "right" and ns.NormalizePartyPor
 local dbTabs = ns.ApplyDefaults({ partyMode = "tabs", partyPortraitSide = "right", partySideWidth = 9999, fontSize = 99 })
 check(dbTabs.partyMode == "tabs" and dbTabs.partyPortraitSide == "right", "partyMode & partyPortraitSide preserved")
 check(db.partySideWidth == ns.PARTY_SIDE_DEFAULT_WIDTH and dbTabs.partySideWidth == ns.PARTY_SIDE_MAX_WIDTH, "partySideWidth defaults and clamps cleanly")
+check(db.partyMatchWidth and ns.ApplyDefaults({ width = 490, partySideWidth = 228 }).partyMatchWidth,
+    "new and legacy default pop-outs follow the main card")
+check(not ns.ApplyDefaults({ partySideWidth = 280 }).partyMatchWidth, "existing custom pop-out widths stay independent")
+check(not ns.ApplyDefaults({ partySideWidth = 228, partyMatchWidth = false }).partyMatchWidth,
+    "explicit independent width survives reload even at the legacy default")
+check(ns.ApplyDefaults({ partySideWidth = 280, partyMatchWidth = true }).partyMatchWidth,
+    "relinking preserves the user's choice on reload")
 check(db.fontSize == ns.FONT_DEFAULT_SIZE and dbTabs.fontSize == ns.FONT_MAX_SIZE, "fontSize defaults and clamps cleanly")
 check(db.expandUpwards == false, "expandUpwards defaults to false")
 
@@ -172,6 +179,48 @@ check(formattedSingle == "Loot |cFF38D4E8Bandana|r (5/8)\nTalk to |cFF3EE07AGrya
 local formattedMulti = ns.FormatPartyStepText(pSteps)
 check(formattedMulti:find("Sticky Grind", 1, true) ~= nil and formattedMulti:find("Westfall", 1, true) ~= nil and not formattedMulti:find("hidden", 1, true),
     "FormatPartyStepText includes headers for multi-step payload and omits hidewindow steps")
+
+do
+    local hint = "Finish killing the Dalaran Humanoids. Loot them for their Worn Stone Tokens."
+    local warning = "Be careful of Dalaran Shield Guards' glowing |cRXP_WARN_Violent Shield|r buff."
+    local icon = "|TInterface/GossipFrame/HealerGossipIcon:0|t"
+    local step = { index = 50, stepId = 12350, elements = {
+        { text = hint, textOnly = true },
+        { text = "Hidden", hideTooltip = true },
+        { text = "7/10 Worn Stone Token", tag = "complete" },
+    } }
+    local state = { guide = { name = "31-32 Hillsbrad" }, activeSteps = { step }, rxp = { icons = { complete = icon } } }
+    local raw = "   " .. hint .. "\n   " .. warning .. "\n   " .. icon .. "3/10 Worn Stone Token"
+    local remote = { index = 53, stepId = 12350, text = raw }
+    local rows = ns.SharedPartyRows(remote, nil, state)
+    check(rows and #rows == 2 and rows[1].text == hint and rows[1].textOnly,
+        "exact active step filters sender-only warning across class index drift")
+    check(rows[2].text == icon .. " 3/10 Worn Stone Token" and not rows[2].textOnly,
+        "objective keeps teammate count with matching icon spacing")
+    check(ns.FormatPartyStepText({ remote }, nil, state.guide.name, state) == hint .. "\n" .. rows[2].text,
+        "tooltip uses the same filtered rows")
+    check(remote.text == raw and step.elements[3].text == "7/10 Worn Stone Token", "both original steps untouched")
+    check(not ns.SharedPartyRows(remote, "Another guide", state), "conflicting guide keeps original text")
+    remote.stepId = 12351
+    check(not ns.SharedPartyRows(remote, nil, state), "nearest step never substitutes its text")
+    remote.stepId, remote.index = nil, 50
+    check(not ns.SharedPartyRows(remote, nil, state), "raw step number alone cannot filter party text")
+    remote.stepId = 12350
+    remote.text = raw:gsub("3/10", "3/12")
+    check(not ns.SharedPartyRows(remote, nil, state), "objective totals must agree")
+    remote.text = raw .. "\n4/5 Another item"
+    check(not ns.SharedPartyRows(remote, nil, state), "extra teammate progress keeps full block")
+    remote.text = raw .. "\n" .. icon .. "Turn in a different quest"
+    check(not ns.SharedPartyRows(remote, nil, state), "extra action keeps full block")
+    remote.text = raw .. "\n1/10 Worn Stone Token"
+    check(not ns.SharedPartyRows(remote, nil, state), "duplicate objective labels are ambiguous")
+    remote.text = raw .. "\nKobolds slain: 4/6"
+    step.elements[4] = { text = "Kobolds slain: 1/6" }
+    rows = ns.SharedPartyRows(remote, nil, state)
+    check(rows and #rows == 3 and rows[3].text == "Kobolds slain: 4/6", "multiple objective counts remain independent")
+    state.activeSteps = {}
+    check(not ns.SharedPartyRows(remote, nil, state), "inactive step keeps full remote text")
+end
 
 local testGuide = {
     name = "10-14 Westfall",

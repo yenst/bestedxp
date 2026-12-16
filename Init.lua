@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.ADDON = ADDON
 ns.TITLE = "BestedXP"
-ns.VERSION = "0.3.3"
+ns.VERSION = "0.3.4"
 ns.ICON = "Interface\\AddOns\\BestedXP\\Media\\icon"
 
 ns.CARD_MIN_WIDTH = 220
@@ -26,7 +26,7 @@ ns.FONT_MAX_SIZE = 18
 ns.FONT_DEFAULT_SIZE = 11
 
 ns.PARTY_SIDE_MIN_WIDTH = 180
-ns.PARTY_SIDE_MAX_WIDTH = 420
+ns.PARTY_SIDE_MAX_WIDTH = ns.CARD_MAX_WIDTH
 ns.PARTY_SIDE_DEFAULT_WIDTH = 228
 
 ns.DEFAULTS = {
@@ -53,6 +53,7 @@ ns.DEFAULTS = {
     width = ns.CARD_DEFAULT_WIDTH,
     maxHeight = ns.CARD_DEFAULT_MAX_HEIGHT,
     partySideWidth = ns.PARTY_SIDE_DEFAULT_WIDTH,
+    partyMatchWidth = true,
     fontSize = ns.FONT_DEFAULT_SIZE,
     bgAlpha = 0.96,
     itemSize = ns.ITEM_DEFAULT_SIZE,
@@ -81,6 +82,7 @@ ns.RXP_TOKEN_COLORS = {
 
 local TOKEN_COLORS = ns.RXP_TOKEN_COLORS
 local textCache = {}
+local partyLineKeys = {}
 local textCacheSize = 0
 local TEXT_CACHE_MAX = 400
 
@@ -169,6 +171,10 @@ end
 
 function ns.ApplyDefaults(dst, defaults)
     defaults = defaults or ns.DEFAULTS
+    -- Older profiles always saved 228, even if the pop-out was never resized.
+    if dst.partyMatchWidth == nil and tonumber(dst.partySideWidth) then
+        dst.partyMatchWidth = tonumber(dst.partySideWidth) == ns.PARTY_SIDE_DEFAULT_WIDTH
+    end
     mergeDefaults(dst, defaults)
     -- Clean any stray non-boolean keys from killModules (from earlier recursive clamp).
     if type(dst.killModules) == "table" then
@@ -229,10 +235,7 @@ function ns.FormatRXPText(raw, replaceNpcIdsFn)
     -- Strip leading/trailing whitespace.
     text = text:gsub("^%s+", ""):gsub("%s+$", "")
     if textCacheSize >= TEXT_CACHE_MAX then
-        for k in pairs(textCache) do
-            textCache[k] = nil
-        end
-        textCacheSize = 0
+        ns.ClearTextCache()
     end
     textCache[raw] = text
     textCacheSize = textCacheSize + 1
@@ -242,6 +245,9 @@ end
 function ns.ClearTextCache()
     for k in pairs(textCache) do
         textCache[k] = nil
+    end
+    for k in pairs(partyLineKeys) do
+        partyLineKeys[k] = nil
     end
     textCacheSize = 0
 end
@@ -531,8 +537,104 @@ function ns.FormatMultilineRXPText(raw, replaceNpcIdsFn)
     return table.concat(lines, "\n")
 end
 
+-- Use the same icon and spacing on both cards. RXP already prefixes most
+-- transmitted objectives with their icon, without a space.
+function ns.CardElementText(el, state, remote)
+    local text = remote or ns.FormatRXPText(el.text, state.replaceNpcIds)
+    local icons = state.rxp and state.rxp.icons
+    if el.tag and icons and icons[el.tag] then
+        local icon = el.icon or icons[el.tag]
+        if type(icon) == "string" and icon ~= "" then
+            if remote and text:sub(1, #icon) == icon then
+                return icon .. " " .. text:sub(#icon + 1):gsub("^%s+", "")
+            end
+            if not text:find("|T", 1, true) then
+                text = icon .. " " .. text
+            end
+        end
+    end
+    return text
+end
+
+-- Compare labels and required totals, ignoring markup and the current count.
+local function partyLineKey(text)
+    if partyLineKeys[text] then return partyLineKeys[text] end
+    local plain = text:gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    plain = plain:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+    local key = plain:gsub("%d+%s*/%s*(%d+)", "#/%1")
+    partyLineKeys[text] = key
+    return key
+end
+
+-- RXP flattens the sender's elements into text. Only project local instructions
+-- onto an exact active step, never a nearby step used for badge placement.
+-- Returning nil keeps the complete original block in every party view.
+function ns.SharedPartyRows(st, guideName, state)
+    local guide = state and state.guide
+    if not guide or guide.empty or not state.activeSteps or not st.stepId or st.stepId == "" or st.stepId == 0
+        or (guideName and guideName ~= "" and guideName ~= guide.name)
+        or type(st.text) ~= "string" then
+        return nil
+    end
+    local step
+    for i = 1, #state.activeSteps do
+        local candidate = state.activeSteps[i]
+        if candidate.stepId == st.stepId and not candidate.hidewindow and not candidate.hidetip then
+            if step then return nil end
+            step = candidate
+        end
+    end
+    if not step or not step.elements then return nil end
+
+    local lines, byKey = {}, {}
+    for raw in st.text:gmatch("[^\n]+") do
+        local line = ns.FormatRXPText(raw, state.replaceNpcIds)
+        if line ~= "" then
+            local key = partyLineKey(line)
+            if key == "" or byKey[key] then return nil end
+            lines[#lines + 1] = line
+            byKey[key] = #lines
+        end
+    end
+
+    local rows, last, sharedHint, objective = {}, 0, false, false
+    local extra = false
+    for i = 1, #step.elements do
+        local el = step.elements[i]
+        if ns.IsElementVisible(el, step) then
+            local key = partyLineKey(ns.FormatRXPText(el.text, state.replaceNpcIds))
+            local idx = byKey[key]
+            local hint = el.textOnly and not key:find("#/", 1, true)
+            if idx then
+                if idx <= last then return nil end
+                last = idx
+                if hint then sharedHint = true else objective = true end
+            elseif not hint or key == "" then
+                return nil
+            else
+                extra = true
+            end
+            local remote = not hint and lines[idx] or nil
+            rows[#rows + 1] = { text = ns.CardElementText(el, state, remote), textOnly = el.textOnly }
+            if idx then lines[idx] = false end
+        end
+    end
+    for i = 1, #lines do
+        local line = lines[i]
+        if line then
+            -- An unmatched counter, action icon or quest link may be a
+            -- genuinely different objective. Never discard it as flavor.
+            if line:find("^|T") or line:find("^|c%x%x%x%x%x%x%x%x|T") or line:find("|Hquest:", 1, true)
+                or partyLineKey(line):find("#/", 1, true) then return nil end
+            extra = true
+        end
+    end
+    if #rows == 0 or (extra and not (sharedHint and objective)) then return nil end
+    return rows
+end
+
 -- Formats a teammate's decoded active steps into a clean read-only text block.
-function ns.FormatPartyStepText(steps, replaceNpcIdsFn)
+function ns.FormatPartyStepText(steps, replaceNpcIdsFn, guideName, state)
     if type(steps) ~= "table" or #steps == 0 then
         return ""
     end
@@ -547,7 +649,14 @@ function ns.FormatPartyStepText(steps, replaceNpcIdsFn)
     for i = 1, #steps do
         local st = steps[i]
         if type(st) == "table" and not st.hidewindow and not st.hidetip then
-            local body = ns.FormatMultilineRXPText(st.text, replaceNpcIdsFn)
+            local rows = ns.SharedPartyRows(st, guideName, state)
+            local body
+            if rows then
+                for j = 1, #rows do rows[j] = rows[j].text end
+                body = table.concat(rows, "\n")
+            else
+                body = ns.FormatMultilineRXPText(st.text, replaceNpcIdsFn)
+            end
             if visibleCount > 1 then
                 local hdr = (type(st.title) == "string" and st.title ~= "" and ns.FormatRXPText(st.title, replaceNpcIdsFn))
                     or (st.index and ("Step " .. tostring(st.index)))

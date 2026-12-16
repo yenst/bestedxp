@@ -20,8 +20,7 @@ local UPCOMING_ROW_HEIGHT = 20
 local PARTY_BADGE_SIZE = 18
 local PARTY_PILL_HEIGHT = 20
 local PARTY_TAB_BAR_HEIGHT = 24
-local PARTY_SIDE_WIDTH = 228
-local PARTY_SIDE_HEADER_H = 26
+local PARTY_SIDE_HEADER_H = HEADER_HEIGHT
 local PARTY_SIDE_GAP = 14
 local BODY_PAD_X = 8
 local BODY_PAD_Y = 6
@@ -201,6 +200,7 @@ local function cardMaxHeight()
 end
 
 local function sidePanelWidth()
+    if not ns.db or ns.db.partyMatchWidth ~= false then return cardWidth() end
     return ns.Clamp((ns.db and ns.db.partySideWidth) or ns.PARTY_SIDE_DEFAULT_WIDTH, ns.PARTY_SIDE_MIN_WIDTH, ns.PARTY_SIDE_MAX_WIDTH)
 end
 
@@ -280,34 +280,21 @@ local function applyFontSizes()
             W.SetFont(t.label, math.max(9, fs - 1))
         end
     end
-    for i = 1, #partyStepCardPool do
-        local sc = partyStepCardPool[i]
-        if sc then
+    local function resizePartyCards(pool)
+        for i = 1, #pool do
+            local sc = pool[i]
             sc.hdrBg:SetHeight(bH)
             W.SetFont(sc.title, math.max(9, fs - 1))
             W.SetFont(sc.tag, math.max(8, fs - 2))
-            W.SetFont(sc.text, fs)
-            sc.text:ClearAllPoints()
-            sc.text:SetPoint("TOPLEFT", 7, -(bH + 4))
-            sc.text:SetPoint("TOPRIGHT", -6, -(bH + 4))
+            for j = 1, #sc.rows do W.SetFont(sc.rows[j], fs) end
         end
     end
+    resizePartyCards(partyStepCardPool)
+    resizePartyCards(sideStepCardPool)
     for i = 1, #sideMemberHdrPool do
         local mh = sideMemberHdrPool[i]
         if mh and mh.label then
             W.SetFont(mh.label, math.max(9, fs - 1))
-        end
-    end
-    for i = 1, #sideStepCardPool do
-        local sc = sideStepCardPool[i]
-        if sc then
-            sc.hdrBg:SetHeight(bH)
-            W.SetFont(sc.title, math.max(9, fs - 1))
-            W.SetFont(sc.tag, math.max(8, fs - 2))
-            W.SetFont(sc.text, math.max(9, fs - 1))
-            sc.text:ClearAllPoints()
-            sc.text:SetPoint("TOPLEFT", 7, -(bH + 4))
-            sc.text:SetPoint("TOPRIGHT", -6, -(bH + 4))
         end
     end
 end
@@ -841,7 +828,7 @@ local function showPartyTooltip(owner, member, replaceNpc)
     if type(member.guideName) == "string" and member.guideName ~= "" then
         GameTooltip:AddLine(member.guideName, 0.65, 0.65, 0.72)
     end
-    local body = ns.FormatPartyStepText(member.steps, replaceNpc)
+    local body = ns.FormatPartyStepText(member.steps, replaceNpc, member.guideName, Killer.GetState())
     if body ~= "" then
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine(body, 0.95, 0.95, 0.95, true)
@@ -1100,13 +1087,13 @@ local function acquirePartyTab(idx)
     return t
 end
 
-local function acquirePartyStepCard(idx)
-    local sc = partyStepCardPool[idx]
+local function acquirePartyStepCard(pool, parent, idx)
+    local sc = pool[idx]
     if sc then
         sc:Show()
         return sc
     end
-    sc = CreateFrame("Frame", nil, scrollContent)
+    sc = CreateFrame("Frame", nil, parent)
     local fs = bodyFontSize()
     local bH = bannerHeight()
 
@@ -1132,14 +1119,40 @@ local function acquirePartyStepCard(idx)
     sc.tag = W.Text(sc, math.max(8, fs - 2), Theme.sticky, "RIGHT")
     sc.tag:SetPoint("TOPRIGHT", -6, -4)
 
-    sc.text = W.Text(sc, fs, Theme.text)
-    sc.text:SetWordWrap(true)
-    sc.text:SetJustifyV("TOP")
-    sc.text:SetPoint("TOPLEFT", 7, -(bH + 4))
-    sc.text:SetPoint("TOPRIGHT", -6, -(bH + 4))
-
-    partyStepCardPool[idx] = sc
+    sc.rows = {}
+    pool[idx] = sc
     return sc
+end
+
+-- Keep the same text column, including the checkbox gutter, in every view.
+local function layoutElementText(text, textOnly, innerW, y)
+    text:ClearAllPoints()
+    text:SetPoint("TOPLEFT", textOnly and 6 or 22, -y - 2)
+    text:SetPoint("TOPRIGHT", -4, -y - 2)
+    text:SetWidth(textOnly and (innerW - 10) or math.max(80, innerW - 28))
+end
+
+local function renderPartyRows(sc, st, member, state, innerW, bH)
+    local rows = ns.SharedPartyRows(st, member.guideName, state)
+    local count = rows and #rows or 1
+    local y = bH + 2
+    for i = 1, count do
+        local text = sc.rows[i]
+        if not text then
+            text = W.Text(sc, bodyFontSize(), Theme.text)
+            text:SetWordWrap(true)
+            text:SetJustifyV("TOP")
+            sc.rows[i] = text
+        end
+        local row = rows and rows[i]
+        local formatted = row and row.text or ns.FormatMultilineRXPText(st.text, state and state.replaceNpcIds)
+        layoutElementText(text, not row or row.textOnly, innerW, y)
+        text:SetText(formatted ~= "" and formatted or " ")
+        text:Show()
+        y = y + math.max(ELEMENT_MIN_HEIGHT, math.ceil(text:GetStringHeight() or 12) + ELEMENT_PAD_Y) + 1
+    end
+    for i = count + 1, #sc.rows do sc.rows[i]:Hide() end
+    return y + 4
 end
 
 -- Scroll handling -----------------------------------------------------------
@@ -1566,8 +1579,8 @@ local function ensureSidePanel()
     sideHeaderLine:SetPoint("TOPRIGHT", sideHeader, "BOTTOMRIGHT", 0, 0)
 
     sideBody = CreateFrame("Frame", nil, sideFrame)
-    sideBody:SetPoint("TOPLEFT", sideHeaderLine, "BOTTOMLEFT", 6, -5)
-    sideBody:SetPoint("BOTTOMRIGHT", sideFrame, "BOTTOMRIGHT", -6, 5)
+    sideBody:SetPoint("TOPLEFT", sideHeader, "BOTTOMLEFT", BODY_PAD_X, -BODY_PAD_Y)
+    sideBody:SetPoint("BOTTOMRIGHT", sideFrame, "BOTTOMRIGHT", -BODY_PAD_X, BODY_PAD_Y)
 
     sideScrollClip = CreateFrame("Frame", nil, sideBody)
     sideScrollClip:SetPoint("TOPLEFT", sideBody, "TOPLEFT", 0, 0)
@@ -1642,48 +1655,6 @@ local function acquireSideMemberHdr(idx)
     return h
 end
 
-local function acquireSideStepCard(idx)
-    local sc = sideStepCardPool[idx]
-    if sc then
-        sc:Show()
-        return sc
-    end
-    sc = CreateFrame("Frame", nil, sideScrollContent)
-    local fs = bodyFontSize()
-    local bH = bannerHeight()
-
-    sc.bg = sc:CreateTexture(nil, "BACKGROUND")
-    sc.bg:SetAllPoints()
-    sc.bg:SetColorTexture(Theme.inset[1], Theme.inset[2], Theme.inset[3], 0.72 * bgAlpha())
-
-    sc.hdrBg = sc:CreateTexture(nil, "BACKGROUND", nil, 1)
-    sc.hdrBg:SetPoint("TOPLEFT", 0, 0)
-    sc.hdrBg:SetPoint("TOPRIGHT", 0, 0)
-    sc.hdrBg:SetHeight(bH)
-    sc.hdrBg:SetColorTexture(1, 1, 1, 0.035 * bgAlpha())
-
-    sc.pill = sc:CreateTexture(nil, "ARTWORK")
-    sc.pill:SetPoint("TOPLEFT", 0, 0)
-    sc.pill:SetPoint("BOTTOMLEFT", 0, 0)
-    sc.pill:SetWidth(2)
-
-    sc.title = W.Text(sc, math.max(9, fs - 1), Theme.text)
-    sc.title:SetPoint("TOPLEFT", 7, -3)
-    sc.title:SetPoint("TOPRIGHT", -42, -3)
-
-    sc.tag = W.Text(sc, math.max(8, fs - 2), Theme.sticky, "RIGHT")
-    sc.tag:SetPoint("TOPRIGHT", -5, -4)
-
-    sc.text = W.Text(sc, math.max(9, fs - 1), Theme.text)
-    sc.text:SetWordWrap(true)
-    sc.text:SetJustifyV("TOP")
-    sc.text:SetPoint("TOPLEFT", 7, -(bH + 4))
-    sc.text:SetPoint("TOPRIGHT", -6, -(bH + 4))
-
-    sideStepCardPool[idx] = sc
-    return sc
-end
-
 local pinnedMembersOut = {}
 
 local function hideSidePanel()
@@ -1693,7 +1664,8 @@ local function hideSidePanel()
     end
 end
 
-local function renderSidePanel(partyList, partyCount, guide, replaceNpc, maxH)
+local function renderSidePanel(partyList, partyCount, state, maxH)
+    local replaceNpc = state and state.replaceNpcIds
     local pinnedCount = 0
     for i = 1, partyCount do
         local m = partyList[i]
@@ -1765,7 +1737,7 @@ local function renderSidePanel(partyList, partyCount, guide, replaceNpc, maxH)
 
     local sy = 0
     local hdrIdx, cardIdx = 0, 0
-    local innerW = sw - 20
+    local innerW = sw - (BODY_PAD_X * 2) - 8
     local bH = bannerHeight()
 
     for pIdx = 1, pinnedCount do
@@ -1795,7 +1767,7 @@ local function renderSidePanel(partyList, partyCount, guide, replaceNpc, maxH)
                 local st = steps[sIdx]
                 if type(st) == "table" and not st.hidewindow and not st.hidetip then
                     cardIdx = cardIdx + 1
-                    local sc = acquireSideStepCard(cardIdx)
+                    local sc = acquirePartyStepCard(sideStepCardPool, sideScrollContent, cardIdx)
                     local pillR, pillG, pillB = r, g, b
                     if st.sticky then
                         pillR, pillG, pillB = Theme.sticky[1], Theme.sticky[2], Theme.sticky[3]
@@ -1813,11 +1785,7 @@ local function renderSidePanel(partyList, partyCount, guide, replaceNpc, maxH)
                     sc.title:SetText(title)
                     sc.title:SetTextColor(st.sticky and Theme.sticky[1] or r, st.sticky and Theme.sticky[2] or g, st.sticky and Theme.sticky[3] or b, 1)
 
-                    local formatted = ns.FormatMultilineRXPText(st.text, replaceNpc)
-                    sc.text:SetWidth(math.max(80, innerW - 14))
-                    sc.text:SetText(formatted ~= "" and formatted or " ")
-                    local textH = sc.text:GetStringHeight() or 12
-                    local boxH = math.max(bH + 16, bH + 4 + math.ceil(textH) + 6)
+                    local boxH = renderPartyRows(sc, st, m, state, innerW, bH)
                     sc:SetHeight(boxH)
                     sc:ClearAllPoints()
                     sc:SetPoint("TOPLEFT", sideScrollContent, "TOPLEFT", 0, -sy)
@@ -1860,7 +1828,6 @@ local partyActiveNames = {}
 local ctx = {
     y = 0,
     innerW = 260,
-    textW = 232,
     guide = nil,
     replaceNpc = nil,
     bannerIdx = 0,
@@ -2017,26 +1984,12 @@ local function renderActiveSteps(activeSteps, activeCount, state)
                         local isDone = (el.completed or el.skip) == true
                         if el.textOnly then
                             row.check:Hide()
-                            row.text:ClearAllPoints()
-                            row.text:SetPoint("TOPLEFT", 6, -2)
-                            row.text:SetPoint("TOPRIGHT", -4, -2)
                         else
                             row.check:Show()
                             row.check:SetChecked(isDone)
-                            row.text:ClearAllPoints()
-                            row.text:SetPoint("TOPLEFT", 22, -2)
-                            row.text:SetPoint("TOPRIGHT", -4, -2)
                         end
-
-                        row.text:SetWidth(el.textOnly and (ctx.innerW - 10) or ctx.textW)
-                        local formatted = ns.FormatRXPText(el.text, ctx.replaceNpc)
-                        if el.tag and state.rxp and state.rxp.icons and state.rxp.icons[el.tag] then
-                            local iconStr = el.icon or state.rxp.icons[el.tag]
-                            if type(iconStr) == "string" and iconStr ~= "" and not formatted:find("|T", 1, true) then
-                                formatted = iconStr .. " " .. formatted
-                            end
-                        end
-                        row.text:SetText(formatted)
+                        layoutElementText(row.text, el.textOnly, ctx.innerW, 0)
+                        row.text:SetText(ns.CardElementText(el, state))
                         if isDone and not el.textOnly then
                             row.text:SetTextColor(unpack(Theme.dim))
                             row:SetAlpha(0.65)
@@ -2221,8 +2174,8 @@ local function renderPartyTabBar(w, partyList, partyCount)
     return totalTabs, activeMember
 end
 
-local function renderPartyMemberView(member, guide)
-    local myGuideName = guide and guide.name
+local function renderPartyMemberView(member, state)
+    local myGuideName = state and state.guide and state.guide.name
     if type(member.guideName) == "string" and member.guideName ~= "" and member.guideName ~= myGuideName then
         partyGuideSubText:SetText(member.guideName)
         partyGuideSubText:ClearAllPoints()
@@ -2243,7 +2196,7 @@ local function renderPartyMemberView(member, guide)
             local st = steps[i]
             if type(st) == "table" and not st.hidewindow and not st.hidetip then
                 cardIdx = cardIdx + 1
-                local sc = acquirePartyStepCard(cardIdx)
+                local sc = acquirePartyStepCard(partyStepCardPool, scrollContent, cardIdx)
                 local pillR, pillG, pillB = r, g, b
                 if st.sticky then
                     pillR, pillG, pillB = Theme.sticky[1], Theme.sticky[2], Theme.sticky[3]
@@ -2260,11 +2213,7 @@ local function renderPartyMemberView(member, guide)
                 sc.title:SetText(title)
                 sc.title:SetTextColor(st.sticky and Theme.sticky[1] or r, st.sticky and Theme.sticky[2] or g, st.sticky and Theme.sticky[3] or b, 1)
 
-                local formatted = ns.FormatMultilineRXPText(st.text, ctx.replaceNpc)
-                sc.text:SetWidth(math.max(80, ctx.innerW - 14))
-                sc.text:SetText(formatted ~= "" and formatted or " ")
-                local textH = sc.text:GetStringHeight() or 12
-                local boxH = math.max(bH + 18, bH + 4 + math.ceil(textH) + 6)
+                local boxH = renderPartyRows(sc, st, member, state, ctx.innerW, bH)
                 sc:SetHeight(boxH)
                 sc:ClearAllPoints()
                 sc:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", 0, -ctx.y)
@@ -2342,7 +2291,6 @@ renderLayout = function()
 
     ctx.y = 0
     ctx.innerW = w - (BODY_PAD_X * 2) - 8
-    ctx.textW = math.max(80, ctx.innerW - 28)
     ctx.guide = guide
     ctx.replaceNpc = state and state.replaceNpcIds
     ctx.bannerIdx, ctx.elemIdx, ctx.upIdx = 0, 0, 0
@@ -2352,7 +2300,7 @@ renderLayout = function()
     if viewedMember then
         emptyText:Hide()
         upcomingDivider:Hide()
-        local pCardIdx = renderPartyMemberView(viewedMember, guide)
+        local pCardIdx = renderPartyMemberView(viewedMember, state)
         hidePoolsFrom(0, 0, 0, 0, 0, 0, tabIdx, pCardIdx)
         contentHeight = math.max(24, ctx.y)
         scrollContent:SetHeight(contentHeight)
@@ -2360,7 +2308,7 @@ renderLayout = function()
         local finalH = unlockActive and maxH or ns.Clamp(desiredH, HEADER_HEIGHT + extraChromeH + 44, maxH)
         setCardHeight(finalH)
         applyScroll(scrollOffset)
-        renderSidePanel(partyList, partyCount, guide, ctx.replaceNpc, maxH)
+        renderSidePanel(partyList, partyCount, state, maxH)
         return
     end
 
@@ -2379,7 +2327,7 @@ renderLayout = function()
         local h = ns.Clamp(HEADER_HEIGHT + extraChromeH + BODY_PAD_Y * 2 + contentHeight + 4, HEADER_HEIGHT + extraChromeH + 48, maxH)
         setCardHeight(h)
         applyScroll(0)
-        renderSidePanel(partyList, partyCount, guide, ctx.replaceNpc, maxH)
+        renderSidePanel(partyList, partyCount, state, maxH)
         return
     end
 
@@ -2433,7 +2381,7 @@ renderLayout = function()
     local finalH = unlockActive and maxH or ns.Clamp(desiredH, HEADER_HEIGHT + extraChromeH + 44, maxH)
     setCardHeight(finalH)
     applyScroll(scrollOffset)
-    renderSidePanel(partyList, partyCount, guide, ctx.replaceNpc, maxH)
+    renderSidePanel(partyList, partyCount, state, maxH)
 end
 
 -- EllesmereUI Unlock Mode integration (exact Raccoon contract) --------------
@@ -2689,6 +2637,7 @@ function Card.SetSidePanelWidth(w)
     if not ns.db then
         return
     end
+    ns.db.partyMatchWidth = false
     ns.db.partySideWidth = ns.Clamp(math.floor((tonumber(w) or ns.PARTY_SIDE_DEFAULT_WIDTH) + 0.5), ns.PARTY_SIDE_MIN_WIDTH, ns.PARTY_SIDE_MAX_WIDTH)
     renderLayout()
 end

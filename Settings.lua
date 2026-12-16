@@ -316,6 +316,14 @@ local function buildPartyTab(page, colW)
         end)
     y = y - 30
 
+    addToggle(page, 0, y, fullW, "Match party pop-out width to Step Card",
+        function() return ns.db.partyMatchWidth ~= false end,
+        function(v)
+            ns.db.partyMatchWidth = v
+            ns.Card.Refresh()
+        end)
+    y = y - 30
+
     addSegmentedRow(page, 0, y, "Party Style", {
         { label = "Minimalist", value = "minimal", width = 92 },
         { label = "Tabbed", value = "tabs", width = 84 },

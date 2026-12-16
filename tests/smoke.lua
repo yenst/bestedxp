@@ -780,11 +780,13 @@ mockRXP.activeItems = {}
 for _, fn in pairs(unlockListeners) do fn(true) end
 check(itemsFrame:IsShown() == true, "Unlock mode displays Items preview when empty")
 check(ns.Card.IsSidePanelShown() == true, "Unlock mode displays Party Pop-Out preview when empty")
+check(unlockElements["BestedXP_PartySide"].getSize() == BestedXPDB.width, "Party preview inherits main card width")
 unlockElements["BestedXP_PartySide"].savePos("BestedXP_PartySide", "CENTER", "CENTER", 200, 100)
 check(BestedXPDB.partySidePos and BestedXPDB.partySidePos.point == "TOP" and BestedXPDB.partySidePos.x == 200,
     "Party Pop-Out Unlock Mode savePos normalizes to TOP anchor")
 unlockElements["BestedXP_PartySide"].setWidth("BestedXP_PartySide", 260)
 check(BestedXPDB.partySideWidth == 260, "Party Pop-Out Unlock Mode setWidth updates BestedXPDB.partySideWidth")
+check(not BestedXPDB.partyMatchWidth, "resizing pop-out independently unlinks width")
 unlockElements["BestedXP_PartySide"].clearPos("BestedXP_PartySide")
 check(BestedXPDB.partySidePos == nil, "Party Pop-Out Unlock Mode clearPos re-docks beside Step Card")
 for _, fn in pairs(unlockListeners) do fn(false) end
@@ -935,6 +937,48 @@ check(ns.Card.TogglePartyExpanded("Tharok") == true, "TogglePartyExpanded pins t
 bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
 check(bCnt == 1 and detCnt == 1 and ns.Card.IsSidePanelShown() == true, "Pinned teammate opens side-by-side party panel")
 check(ns.Card.GetSidePanelFrame():GetScript("OnUpdate") == nil, "Side-pinned party panel maintains zero steady-state OnUpdate")
+do
+    local oldWidth, oldSize = BestedXPDB.width, BestedXPDB.fontSize
+    ns.Card.SetWidth(490)
+    check(ns.Card.GetSidePanelFrame():GetWidth() == 260, "independent pop-out keeps custom width")
+    ns.Settings.Refresh()
+    local toggle
+    for _, f in ipairs(allFrames) do
+        if f.box and f.text and f.text._text == "Match party pop-out width to Step Card" then toggle = f end
+    end
+    check(toggle and not toggle:GetChecked(), "party settings reflect independent resize")
+    toggle:GetScript("OnClick")(toggle)
+    check(BestedXPDB.partyMatchWidth and ns.Card.GetSidePanelFrame():GetWidth() == 490,
+        "party settings relink to main card above the old 420px limit")
+    local elements = sampleGuide.steps[1].elements
+    local orig = elements[2].text
+    elements[2].text = "7/10 Worn Stone Token"
+    local icon = mockRXP.icons.accept
+    mockRXP._decodedPayloads.P_SHARED = { { index = 4, stepId = 10010,
+        text = elements[1].text .. "\nMelee warning\n" .. icon .. "3/10 Worn Stone Token" } }
+    mockRXP.v2.events:Trigger("UpdateActiveSteps", "P_SHARED", "Tharok-Realm")
+    flushTimers()
+    local sc, instruction, objective
+    for _, f in ipairs(allFrames) do
+        if f.rows and f.hdrBg and f:IsShown() then sc = f end
+        if f.element == elements[1] then instruction = f.text end
+        if f.element == elements[2] then objective = f.text end
+    end
+    check(sc and #sc.rows == 2 and sc.rows[1]._text == instruction._text and sc.rows[2]._text == icon .. " 3/10 Worn Stone Token",
+        "pinned card uses local instructions and sender's count")
+    ns.Card.SetWidth(320)
+    ns.Card.SetFontSize(15)
+    check(ns.Card.GetSidePanelFrame():GetWidth() == 320 and sc.rows[1]._w == instruction._w and sc.rows[2]._w == objective._w,
+        "pinned text and objective widths match the main card after resize")
+    check(sc.rows[1]._size == 15 and sc.rows[2]._size == objective._size, "pinned rows follow live font changes")
+    elements[2].text = orig
+    mockRXP.v2.events:Trigger("UpdateActiveSteps", "P_STEP1", "Tharok-Realm")
+    flushTimers()
+    check(sc.rows[1]._text:find("Wolf Meat", 1, true) and not sc.rows[2]:IsShown(),
+        "fallback restores sender's block and hides unused pooled rows")
+    ns.Card.SetWidth(oldWidth)
+    ns.Card.SetFontSize(oldSize)
+end
 -- Detach & redock side panel cleanly
 BestedXPDB.partySidePos = { point = "TOPLEFT", relPoint = "TOPLEFT", x = 300, y = -200 }
 ns.Card.RedockSidePanel()

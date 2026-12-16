@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.4
+
+- On shared active steps, pinned cards, party tabs, and tooltips now show your guide's instructions alongside your teammate's progress. If BestedXP can't match the step and objectives, it shows the teammate's full text.
+- Pinned cards now follow your Step Card's width and font size by default. Shared instructions and objectives use the same spacing so they wrap consistently.
+- Existing custom pop-out widths are preserved. Resizing the pop-out in EllesmereUI Unlock Mode sets an independent width. To link it again, enable **Match party pop-out width to Step Card** under **Settings → Party**.
+
 ## v0.3.3
 
 - Added **full hide & reopen controls** across the Step Card, Quest Items Bar, and Waypoint Arrow:
