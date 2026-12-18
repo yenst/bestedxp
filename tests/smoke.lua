@@ -1159,7 +1159,7 @@ mockRXP.ImportGuide = function(guideText)
     }
     -- Use standard RXP 3-part key format (group|subgroup|name)
     g.key = group .. "||" .. name
-    mockRXP.guides[key] = g
+    if not guideText:find("<< Horde", 1, true) then mockRXP.guides[key] = g end
     mockRXP.db.profile.guides[g.key .. "|" .. importedMockCount] = { key = g.key, cache = true }
     return g
 end
@@ -1265,6 +1265,33 @@ check(#ns.Importer.ListImportedGuides() == 4, "4 imported guides remain after de
 -- Purge all imported guides
 check(ns.Importer.PurgeImportedGuides() == true, "PurgeImportedGuides clears all imported guides")
 check(#ns.Importer.ListImportedGuides() == 0, "0 imported guides remain after purge")
+
+-- RXP accepts the entire pack but only loads character-compatible guides.
+do
+    local pack = {}
+    for i = 1, 225 do
+        pack[i] = "#group Mixed\n#name Guide " .. i .. (i > 101 and "\n<< Horde" or "")
+    end
+    pack[226] = pack[225]
+    check(ns.Importer.StartImport(buildEncodedImport(pack)), "Starts mixed-character import")
+    for i = 1, 500 do
+        if not ns.Importer.IsImporting() then break end
+        worker:GetScript("OnUpdate")(worker)
+    end
+    flushTimers()
+    local state, _, message = ns.Importer.GetStatus()
+    local guides = ns.Importer.ListImportedGuides()
+    local loaded = 0
+    for _, guide in ipairs(guides) do
+        if guide.loaded then loaded = loaded + 1 end
+    end
+    check(state == "done" and message:find("Imported 225 guides", 1, true) and #guides == 225 and loaded == 101,
+        "225 unique imports listed, 101 loaded for this character")
+    check(ns.Importer.DeleteImportedGuide("Mixed||Guide 225") and #ns.Importer.ListImportedGuides() == 224,
+        "Saved-only guide can be deleted")
+    ns.Importer.PurgeImportedGuides()
+    check(#ns.Importer.ListImportedGuides() == 0, "Purge clears saved-only guides too")
+end
 
 -- Staged file import (ns.STAGED_IMPORT) runs once and deduplicates on reload
 ns.STAGED_IMPORT = sampleEncoded

@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.ADDON = ADDON
 ns.TITLE = "BestedXP"
-ns.VERSION = "0.3.5"
+ns.VERSION = "0.3.6"
 ns.ICON = "Interface\\AddOns\\BestedXP\\Media\\icon"
 
 ns.CARD_MIN_WIDTH = 220

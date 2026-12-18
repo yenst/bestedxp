@@ -175,32 +175,27 @@ local function decompressZlib(compressed)
     return nil, "Zlib decompressor unavailable"
 end
 
+local function cachedGuideKey(pk, entry)
+    if type(entry) ~= "table" then return end
+    if type(entry.key) == "string" and entry.key ~= "" then return entry.key end
+    if type(pk) == "string" then return pk:match("^[^|]+|[^|]-|[^|]+") end
+end
+
 function Importer.ListImportedGuides()
     local rxp = getRXP()
     local out = {}
-    if not rxp or type(rxp.guides) ~= "table" then
+    if not rxp then
         return out
     end
     local seen = {}
-    local function consider(guide)
-        if type(guide) ~= "table" or guide.empty then
-            return
-        end
-        if not (guide.imported or guide.cache) then
-            return
-        end
-        if guide.group == "RXPGuides" then
-            return
-        end
-        local key = guide.key
-        if type(key) ~= "string" or key == "" then
-            key = string.format("%s|%s|%s", tostring(guide.group or ""), tostring(guide.subgroup or ""), tostring(guide.name or ""))
-        end
+    local function consider(guide, key, loaded)
+        if guide.empty or guide.group == "RXPGuides" then return end
         if seen[key] then
             return
         end
         seen[key] = true
         local group, subgroup, name = key:match("^(.*)|(.*)|(.*)")
+        if group == "RXPGuides" then return end
         group = (group and group ~= "") and group or (guide.group or "Guides")
         if subgroup and subgroup ~= "" then
             group = group .. "/" .. subgroup
@@ -208,6 +203,7 @@ function Importer.ListImportedGuides()
         name = (name and name ~= "") and name or (guide.displayname or guide.name or "Untitled")
         local version = guide.version and tostring(guide.version) or "0"
         out[#out + 1] = {
+            loaded = loaded,
             key = key,
             group = group,
             name = name,
@@ -215,11 +211,25 @@ function Importer.ListImportedGuides()
             label = string.format("%s / %s (v%s)", group, name, version),
         }
     end
-    for i = 1, #rxp.guides do
-        consider(rxp.guides[i])
+    -- RXP caches guides for other characters without adding them to rxp.guides.
+    -- Prefer live metadata when a key exists in both places.
+    if type(rxp.guides) == "table" then
+        for _, guide in pairs(rxp.guides) do
+            if type(guide) == "table" and (guide.imported or guide.cache) then
+                local key = guide.key
+                if type(key) ~= "string" or key == "" then
+                    key = string.format("%s|%s|%s", guide.group or "", guide.subgroup or "", guide.name or "")
+                end
+                consider(guide, key, true)
+            end
+        end
     end
-    for _, g in pairs(rxp.guides) do
-        consider(g)
+    local saved = rxp.db and rxp.db.profile and rxp.db.profile.guides
+    if type(saved) == "table" then
+        for pk, entry in pairs(saved) do
+            local key = cachedGuideKey(pk, entry)
+            if key then consider(entry, key, false) end
+        end
     end
     table.sort(out, function(a, b)
         return a.label < b.label
@@ -270,7 +280,7 @@ function Importer.DeleteImportedGuide(guideKey)
     local dbGuides = rxp.db and rxp.db.profile and rxp.db.profile.guides
     if type(dbGuides) == "table" then
         for pk, entry in pairs(dbGuides) do
-            if pk == guideKey or (type(entry) == "table" and entry.key == guideKey) then
+            if pk == guideKey or cachedGuideKey(pk, entry) == guideKey then
                 dbGuides[pk] = nil
                 removed = true
             end
@@ -387,7 +397,11 @@ local function refreshImportedList()
     end
     cachedImported = Importer.ListImportedGuides()
     if listHeaderLabel then
-        listHeaderLabel:SetText(string.format("Imported (%d)", #cachedImported))
+        local loaded = 0
+        for _, item in ipairs(cachedImported) do
+            if item.loaded then loaded = loaded + 1 end
+        end
+        listHeaderLabel:SetText(string.format("Imported (%d)   %d loaded", #cachedImported, loaded))
     end
 
     local query = listSearch and (listSearch:GetText() or ""):lower() or ""
@@ -464,8 +478,8 @@ local function refreshImportedList()
             row.label:ClearAllPoints()
             row.label:SetPoint("LEFT", 14, 0)
             row.label:SetPoint("RIGHT", row.delBtn, "LEFT", -4, 0)
-            row.label:SetText(item.name)
-            row.label:SetTextColor(unpack(Theme.text))
+            row.label:SetText(item.loaded and item.name or item.name .. " (saved only)")
+            row.label:SetTextColor(unpack(item.loaded and Theme.text or Theme.muted))
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", listContent, "TOPLEFT", 0, -y)
             row:SetPoint("TOPRIGHT", listContent, "TOPRIGHT", 0, -y)
@@ -528,9 +542,7 @@ function Importer.DeduplicateCachedGuides(rxp)
     local stale = {}
     local staleCount = 0
     for pk, entry in pairs(dbGuides) do
-        local gKey = (type(entry) == "table" and type(entry.key) == "string" and entry.key ~= "" and entry.key)
-            or (type(pk) == "string" and (pk:match("^[^|]+|[^|]-|[^|]+") or pk))
-            or tostring(pk)
+        local gKey = cachedGuideKey(pk, entry) or tostring(pk)
         local seq = (type(pk) == "string" and tonumber(pk:match("|(%d+)$"))) or 0
         local prevPk = bestKey[gKey]
         if not prevPk then
@@ -697,6 +709,7 @@ local function createImportCoroutine(rawStr)
 
         -- 3. Time-budgeted per-guide ImportGuide pass (no AceGUI dropdown rebuilds!)
         local importedCount = 0
+        local importedKeys = {}
         for i = 1, gCount do
             local gStr = guideStrings[i]
             guideStrings[i] = nil -- release string immediately for GC
@@ -707,7 +720,8 @@ local function createImportCoroutine(rawStr)
             if type(parsed) ~= "table" or not parsed.name then
                 return false, string.format("Error parsing guide (%d/%d)", i, gCount)
             end
-            if parsed.imported then
+            if parsed.imported and not importedKeys[parsed.key] then
+                if parsed.key then importedKeys[parsed.key] = true end
                 importedCount = importedCount + 1
             end
             local frac = 0.46 + 0.54 * (i / gCount)

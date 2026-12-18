@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.6
+
+- The Import Guides window now lists saved guides for other characters and shows how many guides RestedXP loaded for your current character. You can search and delete guides marked **saved only**.
+- The import summary counts each guide key once, even when a pack includes duplicates.
+- To find starter guides bundled with RestedXP, open the guide picker with `/bxp guides` and search by zone.
+
 ## v0.3.5
 
 - Use /bxp move or Shift-click the minimap button to position the Step Card, Party Pop-Out, Quest Items and Waypoint Arrow, even when hidden. Right-click a single overlay to reset it.
