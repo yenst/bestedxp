@@ -2,7 +2,7 @@
 ## Title: |cff5cc8ffBestedXP|r
 ## Notes: Ultra-lightweight EllesmereUI-styled frontend & runtime module killer for RestedXP Guides.
 ## Author: yenst
-## Version: 0.3.6
+## Version: 0.3.7
 ## X-License: MIT
 ## X-Curse-Project-ID: 1853859
 ## X-Website: https://github.com/yenst/bestedxp
@@ -21,6 +21,7 @@ Killer.lua
 Importer.lua
 Card.lua
 Items.lua
+Targets.lua
 Arrow.lua
 Settings.lua
 Minimap.lua

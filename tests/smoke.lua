@@ -153,6 +153,8 @@ local function makeFrame(ftype, name, parent, template)
     function f:RegisterEvent(ev) self._events[ev] = true end
     function f:UnregisterEvent(ev) self._events[ev] = nil end
     function f:SetAttribute(k, v) self._attrs[k] = v end
+    function f:SetCheckedTexture(tex) self._checkTexture = tex end
+    function f:SetChecked(value) self._checked = value end
     function f:GetAttribute(k) return self._attrs[k] end
     -- EditBox / Slider / Cooldown extras
     function f:SetAutoFocus() end
@@ -574,7 +576,7 @@ check(#tocXmlFiles == 1 and tocXmlFiles[1] == "embeds.xml", "BestedXP.toc refere
 local embedsHandle = io.open(tocXmlFiles[1], "r")
 check(embedsHandle ~= nil, "embeds.xml exists on disk")
 if embedsHandle then embedsHandle:close() end
-check(#tocFiles == 12, "BestedXP.toc lists strictly 12 existing Lua files (no missing optional files)")
+check(#tocFiles == 13, "BestedXP.toc lists strictly 13 existing Lua files (no missing optional files)")
 
 for i = 1, #tocFiles do
     local chunk = assert(loadfile(tocFiles[i]))
@@ -582,8 +584,16 @@ for i = 1, #tocFiles do
 end
 
 -- Fire EllesmereUI skin callback
+check(BINDING_HEADER_BESTEDXP == "BestedXP" and BINDING_HEADER_BESTEDXP_ACTIONS == "Guide Actions",
+    "Keybinding category and header available before PLAYER_LOGIN")
 check(type(skinCallback) == "function", "registered with EllesmereUI.RegisterSkin")
 skinCallback({
+    Button = function(btn) btn._skinButton = true end,
+    Shell = function(frame) frame._skinShell = true end,
+    CloseButton = function(btn) btn._skinClose = true end,
+    Checkbox = function(box) box._skinCheckbox = true end,
+    Tab = function(tab) tab._skinTab = tab.Text:GetText() end,
+    SetTabSelection = function(tab, value) tab._skinSelected = value end,
     GetAccentColor = function() return currentAccent[1], currentAccent[2], currentAccent[3] end,
     GetFont = function() return "Fonts\\CUSTOM.TTF", "OUTLINE" end,
     OnLooksChanged = function(cb) looksChangedCb = cb end,
@@ -595,6 +605,21 @@ local onEvent = eventFrame:GetScript("OnEvent")
 check(type(onEvent) == "function", "Core event handler registered")
 onEvent(eventFrame, "PLAYER_LOGIN")
 flushTimers()
+do
+    local general, widgets, toggle, action
+    for _, f in ipairs(allFrames) do
+        if f._skinTab == "General" then general = f end
+        if f._skinTab == "Widgets" then widgets = f end
+        if f.box and f.box._skinCheckbox then toggle = f end
+        if f._skinButton then action = f end
+    end
+    check(general._skinSelected and not widgets._skinSelected, "EUI settings tabs start on General")
+    widgets:GetScript("OnClick")(widgets)
+    check(widgets._skinSelected and not general._skinSelected, "EUI selection tracks tab clicks")
+    general:GetScript("OnClick")(general)
+    check(toggle.box._checkTexture and toggle.box._checked == toggle:GetChecked(), "EUI checkbox tracks option")
+    check(action and not action.bg and action.label, "EUI button owns its chrome and keeps its label")
+end
 check(ns.Killer.inWorld == false, "inWorld stays false before PLAYER_ENTERING_WORLD")
 newTickers[1].fn()
 check(mockRXP.updateBottomFrame == true, "headless ticker does NOT run during loading screen")
@@ -618,6 +643,38 @@ check(rxpArrow:GetScript("OnUpdate") == nil, "RXP unthrottled arrow OnUpdate str
 check(_G.RXPItemFrame:IsShown() == false, "RXPItemFrame hidden")
 check(tickerCancelled == true, "Targeting proximity ticker cancelled")
 check(targetingMod._unregEvents == true, "Targeting events unregistered")
+check(not RXPTargetFrame:IsShown(), "Module kill hides native targets with the widget disabled")
+do
+    -- Simulate a profile with RXP automation left running.
+    local native = makeFrame("Frame")
+    local saved = mockRXP.targeting
+    local live = {
+        activeTargetWindow = { frame = native },
+        UpdateTargetFrame = function() native:Show() end,
+    }
+    mockRXP.targeting = live
+    ns.Killer.killedModules.Targeting = nil
+    BestedXPDB.killModules.targeting = false
+    ns.Killer.SyncTargetWindow()
+    check(native:IsShown(), "RXP window remains available when both settings are off")
+    BestedXPDB.showTargets = true
+    ns.Killer.SyncTargetWindow()
+    live:UpdateTargetFrame()
+    check(not native:IsShown(), "BestedXP suppresses native re-shows without killing automation")
+    inCombat = true
+    native:Show()
+    check(native:IsShown(), "Native secure frame remains untouched in combat")
+    inCombat = false
+    onEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+    check(not native:IsShown(), "Native suppression resumes after lockdown")
+    BestedXPDB.showTargets = false
+    ns.Killer.SyncTargetWindow()
+    check(native:IsShown(), "Turning off the replacement restores live RXP targeting")
+    mockRXP.targeting = saved
+    ns.Killer.killedModules.Targeting = true
+    BestedXPDB.killModules.targeting = true
+    ns.Killer.SyncTargetWindow()
+end
 check(_G.UIParent._events["ADDON_ACTION_FORBIDDEN"] == true, "ADDON_ACTION_FORBIDDEN restored on UIParent")
 check(invMod._unregEvents == true and invMod.DeleteJunkFrame:GetScript("OnUpdate") == nil, "InventoryManager killed")
 check(upgradesMod._unregEvents == true and upgradesMod.AH._unregEvents == true, "ItemUpgrades + AH killed")
@@ -755,6 +812,130 @@ check(#guides == 1 and guides[1].name == "1-6 Northshire", "ListGuides returns r
 ns.Killer.LoadGuide(guides[1])
 check(loadedGuideArg == "RestedXP Forever Guide (A)|1-6 Northshire", "LoadGuide delegates to RXP.LoadGuideTable")
 
+-- Opt-in Active Targets uses active step data even when RXP Targeting is killed.
+do
+    local spec = unlockElements.BestedXP_Targets
+    local targets = spec.getFrame()
+    local el = legacyFrame.activeSteps[1].elements[1]
+    el.mobs = { "*Kobold::123", "Kobold", "Bad\n/run something", "123" }
+    el.targets = { "Willem" }
+    el.unitscan = { "Hogger" }
+    local oldName, oldPortrait = UnitName, SetPortraitTexture
+    _G.UnitName = function(unit)
+        if unit == "nameplate1" then return "Kobold Vermin" end
+        if unit == "nameplate2" then return "Willem" end
+    end
+    local plateReads = 0
+    _G.C_NamePlate = { GetNamePlates = function()
+        plateReads = plateReads + 1
+        return { { namePlateUnitToken = "nameplate2" } }
+    end }
+    _G.SetPortraitTexture = function(texture, unit) texture:SetTexture("portrait-" .. unit) end
+    mockRXP.GetCreatureName = function(name) return name == "Kobold" and "Kobold Vermin" or name end
+    ns.Targets.Refresh()
+    check(spec.isHidden() and not targets:IsShown(), "Active Targets is opt-in")
+    BestedXPDB.showTargets = true
+    ns.Killer.RequestRefresh(true)
+    flushTimers()
+    local _, scan, mob, friendly, extra = targets:GetChildren()
+    check(targets:IsShown() and not targets:GetScript("OnUpdate") and not extra,
+        "Targets deduplicate localized names and reject unsafe or unresolved entries without polling")
+    check(mob._template == "SecureActionButtonTemplate" and mob:GetAttribute("type1") == "macro"
+        and mob:GetAttribute("macrotext1") == "/cleartarget\n/targetexact Kobold Vermin\n/tm !8",
+        "Secure mob click targets by exact name and keeps skull on repeated clicks")
+    check(scan:GetAttribute("macrotext1"):find("/tm !5", 1, true) and friendly:GetAttribute("macrotext1"):find("/tm 1", 1, true),
+        "Unitscan and friendly targets use moon and star")
+    check(not mob.portrait:IsShown() and mob.icon:GetWidth() == 20 and friendly.portrait:GetTexture() == "portrait-nameplate2"
+        and friendly.icon:GetWidth() == 12 and targets._events.NAME_PLATE_UNIT_ADDED,
+        "Existing plates provide portraits immediately and missing units use a centered marker")
+    check(targets:GetWidth() == 124 and targets:GetHeight() == 46, "Compact frame fits three portraits")
+    ns.Targets.Refresh()
+    check(plateReads == 1, "Identical refresh avoids another nameplate walk")
+    local shortcut = _G.BestedXPStepTarget
+    check(shortcut:GetAttribute("macrotext1") == friendly:GetAttribute("macrotext1"),
+        "Step shortcut chooses a visible match over a missing first entry")
+    local active = legacyFrame.activeSteps[1]
+    local oldStepId = active.stepId
+    active.stepId = 987654
+    _G.C_NamePlate.GetNamePlates = function()
+        plateReads = plateReads + 1
+        return { { namePlateUnitToken = "nameplate1" } }
+    end
+    ns.Killer.RequestRefresh(true)
+    ns.Killer.RequestRefresh(true)
+    flushTimers()
+    ns.Targets.Refresh()
+    check(plateReads == 2 and shortcut:GetAttribute("macrotext1") == mob:GetAttribute("macrotext1"),
+        "New step ID with identical names triggers exactly one fresh pass and changes the secure action")
+    active.stepId = oldStepId
+    targets:GetScript("OnEvent")(targets, "NAME_PLATE_UNIT_ADDED", "nameplate1")
+    check(mob.portrait:GetTexture() == "portrait-nameplate1" and not scan.hasPortrait,
+        "Only the matching NPC gains a portrait")
+    el.unitscan = nil
+    ns.Targets.Refresh()
+    check(mob.index == 1 and mob.hasPortrait and mob.portrait:IsShown() and targets:GetWidth() == 84,
+        "Reordering retains portraits and removes empty space")
+    el.unitscan = { "Hogger" }
+    _G.C_NamePlate = nil
+    el.mobs = { "Wolf", "Bear", "Boar", "Rat" }
+    spec.setWidth(spec.key, 150)
+    check(targets:GetHeight() == 86 and not mob.portrait:IsShown() and not mob.hasPortrait,
+        "Grid wraps at the selected width and pooled tiles clear stale portraits")
+    spec.setWidth(spec.key, 255)
+    check(targets:GetHeight() == 46, "Wider EUI frame fits six portraits on one line")
+    BestedXPDB.targetIcons = false
+    ns.Targets.Refresh()
+    check(mob.label:IsShown() and not mob.portrait:IsShown() and not targets._events.NAME_PLATE_UNIT_ADDED
+        and mob:GetAttribute("macrotext1") == "/cleartarget\n/targetexact Wolf\n/tm !8",
+        "Named rows detach portrait events and preserve click actions")
+    BestedXPDB.targetIcons = true
+    ns.Targets.Refresh()
+    _G.UnitName, _G.SetPortraitTexture = oldName, oldPortrait
+    spec.savePos(spec.key, "CENTER", "CENTER", 7, 45)
+    spec.applyPos()
+    check(spec.loadPos().x == 7 and targets:GetPoint(1) == "CENTER", "EUI restores target position")
+    spec.setWidth(spec.key, 255)
+    check(targets:GetWidth() == 244 and spec.getSize() == 255 and BestedXPDB.targetsWidth == 255,
+        "EUI resizes Active Targets independently and saves width")
+    ns.Card.SetFontSize(13)
+    check(mob.label._size == 13, "Active Targets tracks Step Card font size")
+    ns.Card.SetFontSize(ns.FONT_DEFAULT_SIZE)
+    inCombat = true
+    spec.setWidth(spec.key, 192)
+    check(targets:GetWidth() == 244, "Target resize waits for combat to end")
+    el.targets, el.mobs, el.unitscan = nil, nil, nil
+    targetingMod:UpdateUnitList()
+    flushTimers()
+    spec.clearPos()
+    check(targets:IsShown() and mob:IsShown() and targets:GetPoint(1) == "CENTER",
+        "Combat defers target refresh and movement")
+    check(shortcut:GetAttribute("type1") == "macro", "Combat keeps the previously prepared step action")
+    inCombat = false
+    onEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+    check(not targets:IsShown() and not mob:IsShown() and targets:GetPoint(1) == "TOPRIGHT",
+        "Target reset and clearing run after combat")
+    check(targets:GetWidth() == 192, "Deferred target width applied")
+    check(not shortcut:GetAttribute("type1") and not shortcut:GetAttribute("macrotext1"),
+        "Empty step clears the secure action after combat")
+    check(not targets._events.PLAYER_TARGET_CHANGED and not targets._events.UPDATE_MOUSEOVER_UNIT,
+        "Empty target grid stops listening for portraits")
+    unlockListeners.BestedXP_Targets(true)
+    check(targets:IsShown() and not scan:GetAttribute("type1"), "Empty target preview has no macro")
+    unlockListeners.BestedXP_Targets(false)
+    check(not targets:IsShown(), "Closing EUI hides the empty preview")
+    mockRXP.rares = { Elwynn = { "Fedfennel" } }
+    _G.GetRealZoneText = function() return "Elwynn" end
+    BestedXPDB.showZoneRares = true
+    onEvent(eventFrame, "ZONE_CHANGED")
+    check(targets:IsShown() and scan:GetAttribute("macrotext1") == "/cleartarget\n/targetexact Fedfennel\n/tm !5",
+        "Optional zone rares provide manual buttons")
+    check(not shortcut:GetAttribute("type1"), "Zone rares never take over the step shortcut")
+    _G.GetRealZoneText, mockRXP.rares, mockRXP.GetCreatureName = nil, nil, nil
+    onEvent(eventFrame, "ZONE_CHANGED")
+    check(not targets:IsShown(), "Leaving zone clears stale rares")
+    BestedXPDB.showZoneRares, BestedXPDB.showTargets = false, false
+end
+
 -- 5. Verify Quest Items bar & combat lockdown deferral ----------------------
 local itemsFrame = ns.Items.GetFrame()
 check(itemsFrame:IsShown() == true, "Items bar shown with active items/spells/macros")
@@ -827,6 +1008,16 @@ rxpArrow.element = wpEl
 check(ns.Killer.SkipActiveWaypoint() == true and wpEl.skip == true and wpEl.completed == true, "SkipActiveWaypoint marks active waypoint skipped/completed")
 
 check(_G.BINDING_HEADER_BESTEDXP == "BestedXP" and type(_G.BestedXP_SkipStep) == "function", "Bindings.xml header & skip global registered")
+do
+    local count = 0
+    for line in io.lines("Bindings.xml") do
+        if line:find("<Binding ") then
+            count = count + 1
+            check(_G[line:match('category="([^"]+)"')] == "BestedXP", "Binding resolves to the dedicated BestedXP section")
+        end
+    end
+    check(count == 3, "All three BestedXP bindings are present")
+end
 check(_G.BestedXPItemButton1 ~= nil, "BestedXPItemButton1 pre-created for keybind")
 check(#_G.Settings.categories == 1 and _G.Settings.categories[1].name == "BestedXP", "Full native WoW Settings category registered")
 
@@ -1009,6 +1200,31 @@ flushTimers()
 bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
 check(bCnt == 2 and pillCnt == 2, "Different-guide teammate placed in off-card pill with aligned border portrait")
 
+-- A transient roster gap can move the same player to another unit slot.
+do
+    local function rosterGap()
+        partyRoster = { { name = "Lyra", class = "MAGE" } }
+        onEvent(eventFrame, "GROUP_ROSTER_UPDATE")
+        flushTimers()
+        check(not ns.Card.IsSidePanelShown(), "Missing teammate hides the panel without pinning their replacement")
+        partyRoster[2] = { name = "Tharok", class = "WARRIOR" }
+        onEvent(eventFrame, "GROUP_ROSTER_UPDATE")
+        mockRXP.v2.events:Trigger("UpdateActiveSteps", "P_STEP3", "Tharok")
+        flushTimers()
+    end
+    ns.Card.TogglePartyExpanded("Tharok")
+    check(not BestedXPDB.partyPins.Tharok, "Pins are temporary by default")
+    rosterGap()
+    check(not ns.Card.IsSidePanelShown(), "Default behavior drops the pin when a member disappears")
+    ns.Card.TogglePartyExpanded("Tharok")
+    ns.Card.SetRememberPartyPins(true)
+    check(BestedXPDB.partyPins.Tharok, "Opting in remembers currently pinned teammates")
+    rosterGap()
+    check(ns.Card.IsSidePanelShown(), "Fresh progress restores a remembered pin")
+    check(not ns.Card.TogglePartyExpanded("Tharok") and not BestedXPDB.partyPins.Tharok,
+        "Explicit unpin forgets a restored teammate")
+end
+
 -- Verify portrait border side setting switches cleanly between Left and Right
 ns.Card.SetPartyPortraitSide("right")
 check(BestedXPDB.partyPortraitSide == "right" and ns.Card.GetPartyPortraitSide() == "right", "SetPartyPortraitSide switches to right border")
@@ -1058,6 +1274,11 @@ check(dbgCount == 3 and dbgMembers[1].guideName == sampleGuide.name and dbgMembe
     "Debug party members pull real step text and guide name from the currently selected guide")
 tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
 check(tabCnt == 4, "Debug party preview populates You + 3 mock teammate tabs inside Step Card")
+check(not ns.Card.IsSidePanelShown() and BestedXPDB.partyPins.Tharok,
+    "Preview teammates do not inherit real pins with matching names")
+ns.Card.TogglePartyExpanded("Lyra")
+check(ns.Card.IsSidePanelShown() and not BestedXPDB.partyPins.Lyra, "Preview pins stay out of saved settings")
+ns.Card.TogglePartyExpanded("Lyra")
 ns.Card.SelectPartyTab("Tharok")
 tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
 check(tabCnt == 4 and stepCardCnt == 2, "Selecting mock teammate Tharok shows both sticky and active step cards")
@@ -1077,6 +1298,29 @@ bCnt, pillCnt, detCnt = ns.Card.GetPartyUIStats()
 tabCnt, stepCardCnt = ns.Card.GetPartyTabStats()
 check(ns.Killer.IsDebugPartyActive() == false and bCnt == 0 and pillCnt == 0 and tabCnt == 0,
     "Toggling /bxp testparty off clears all debug party UI")
+
+-- The tabbed pin survives a full group leave and a preview in another display mode.
+BestedXPDB.killModules.communications = false
+for attempt = 1, 2 do
+    partyRoster = { { name = "Tharok", class = "WARRIOR" } }
+    onEvent(eventFrame, "GROUP_ROSTER_UPDATE")
+    mockRXP.v2.events:Trigger("UpdateActiveSteps", "P_STEP1", "Tharok-Realm")
+    flushTimers()
+    if attempt == 1 then
+        check(ns.Card.IsSidePanelShown(), "Rejoining restores the tabbed pop-out in minimalist mode")
+        ns.Card.TogglePartyExpanded("Tharok")
+    else
+        check(ns.Killer.HasPartyMembers() and not ns.Card.IsSidePanelShown(), "Explicit unpin survives the next rejoin")
+        ns.Card.TogglePartyExpanded("Tharok")
+        ns.Card.SetRememberPartyPins(false)
+        check(ns.Card.IsSidePanelShown() and not next(BestedXPDB.partyPins),
+            "Opting out clears saved pins and keeps the current panel open")
+    end
+    partyRoster = {}
+    onEvent(eventFrame, "GROUP_LEFT")
+    flushTimers()
+end
+BestedXPDB.killModules.communications = true
 
 -- 10. Verify Non-Blocking Guide Importer Wrapper -----------------------------
 local simClockMs = 1000
@@ -1328,6 +1572,8 @@ check(foundNamesMeta == false, "Killer.ListGuides never exposes RXP internal nam
 -- 12. Regression: W.Window raises Z-order and syncs bgFrame levels on Show
 ns.Settings.Open()
 local settingsLvl = _G.BestedXPSettings:GetFrameLevel()
+check(BestedXPSettings.bgFrame._skinShell and BestedXPSettings.close._skinClose,
+    "EUI skins window backdrops and close buttons")
 check(_G.BestedXPSettings._toplevel == true and _G.BestedXPSettings.bgFrame:GetFrameLevel() == settingsLvl,
     "BestedXPSettings is toplevel with synced bgFrame level")
 _G.BestedXPGuidePicker:Hide()
@@ -1550,6 +1796,20 @@ do
         "EllesmereUI keeps its own icons")
     local savedTheme = ns.Theme.ellesmere
     ns.Theme.ellesmere = false
+    local skin = ns.Theme.skin
+    ns.Theme.skin = nil
+    local standalone = ns.W.Button(UIParent, "Action")
+    check(standalone.bg[3]._masks and standalone.border[3]._masks and not standalone._skinButton,
+        "Standalone controls have rounded fill and outline")
+    standalone:SetSelected(true)
+    standalone:GetScript("OnEnter")(standalone)
+    standalone:GetScript("OnLeave")(standalone)
+    check(standalone.label._color[1] == ns.Theme.accent[1] and standalone.border[1]._color[1] == ns.Theme.accent[1],
+        "Standalone selected button retains its accent after hover")
+    local toggle = ns.W.SettingCheckbox(UIParent, "Toggle")
+    toggle:GetScript("OnClick")(toggle)
+    check(toggle:GetChecked() and toggle.box.fill:IsShown(), "Standalone checkbox retains click behavior")
+    ns.Theme.skin = skin
     local base = "Interface\\AddOns\\BestedXP\\Media\\Icons\\"
     for _, name in ipairs({"collapse", "expand", "prev", "next", "guides", "import", "close"}) do
         button:SetIcon(name)
@@ -1583,13 +1843,14 @@ check(itemsFrame:IsShown() == false and arrowFrame:IsShown() == false and ns.Car
     "Empty Quest Items, Arrow, and Party Pop-Out are hidden before Move Mode")
 
 -- Toggle Move Mode on via /bxp move
+BestedXPDB.showTargets = true
 _G.SlashCmdList["BESTEDXP"]("move")
 check(ns.Mover.IsActive() == true, "/bxp move enables standalone Move Mode without EllesmereUI")
 local moverBar = ns.Mover.GetBar()
 check(moverBar ~= nil and moverBar:IsShown() == true, "Move Mode control bar shown")
 check(moverBar:GetScript("OnUpdate") == nil, "Move Mode control bar has zero OnUpdate")
 check(cardFrame:IsShown() == true and ns.Card.IsSidePanelShown() == true and itemsFrame:IsShown() == true and arrowFrame:IsShown() == true,
-    "Move Mode displays all 4 elements including previews when empty")
+    "Move Mode displays the default elements including previews when empty")
 check(ns.Arrow.IsTicking() == false, "Move Mode Arrow preview keeps OnUpdate detached (0 CPU)")
 
 local ovCard = ns.Mover.GetOverlay("BestedXP_Card")
@@ -1606,6 +1867,16 @@ check(ovArrow and ovArrow:IsShown() and ovArrow._strata == "HIGH",
     "Waypoint Arrow mover overlay shown at HIGH strata")
 
 -- Dragging each element works even while BestedXPDB.locked == true
+do
+    local overlay = ns.Mover.GetOverlay("BestedXP_Targets")
+    local panel = unlockElements.BestedXP_Targets.getFrame()
+    check(overlay and overlay:IsShown() and panel:IsShown(), "Move Mode previews enabled Active Targets")
+    overlay:GetScript("OnDragStart")(overlay)
+    panel:SetPoint("TOP", UIParent, "TOP", 40, -60)
+    overlay:GetScript("OnDragStop")(overlay)
+    check(BestedXPDB.targetsPos.x == 40 and BestedXPDB.targetsPos.y == -60,
+        "Standalone target mover saves position while locked")
+end
 BestedXPDB.pos = nil
 ovCard:GetScript("OnDragStart")(ovCard)
 cardFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 120, -220)
@@ -1645,13 +1916,17 @@ check(BestedXPDB.partySidePos == nil and BestedXPDB.pos ~= nil,
 -- Reset All button resets remaining positions
 moverBar.resetBtn:GetScript("OnClick")(moverBar.resetBtn)
 check(BestedXPDB.pos == nil and BestedXPDB.arrowPos == nil and BestedXPDB.itemsPos == nil and BestedXPDB.partySidePos == nil,
-    "Move Mode Reset All clears positions for all 4 elements")
+    "Move Mode Reset All clears default element positions")
+check(BestedXPDB.targetsPos == nil, "Reset All clears the target position")
 
 -- Esc (hiding UISpecialFrames BestedXPMoverBar) exits Move Mode and restores hidden previews
 moverBar:Hide()
 check(ns.Mover.IsActive() == false, "Hiding BestedXPMoverBar (Esc) exits Move Mode")
 check(ovCard:IsShown() == false and ovParty:IsShown() == false and ovItems:IsShown() == false and ovArrow:IsShown() == false,
-    "Exiting Move Mode hides all 4 overlays")
+    "Exiting Move Mode hides default overlays")
+check(not ns.Mover.GetOverlay("BestedXP_Targets"):IsShown() and not unlockElements.BestedXP_Targets.getFrame():IsShown(),
+    "Exiting Move Mode hides target overlay and preview")
+BestedXPDB.showTargets = false
 check(itemsFrame:IsShown() == false and arrowFrame:IsShown() == false and ns.Card.IsSidePanelShown() == false,
     "Exiting Move Mode re-hides empty preview elements")
 check(BestedXPDB.locked == true, "Exiting Move Mode preserves user's Lock direct dragging preference")

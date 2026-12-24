@@ -787,6 +787,47 @@ local function recordKilled(name)
     end
 end
 
+-- Hide the native window independently of the optional automation module.
+-- Hiding its parent also removes the secure buttons from hit testing.
+local nativeTargetFrame, nativeSuppressed, nativePending
+local function hideNativeTargets(frame)
+    if not nativeSuppressed or frame ~= nativeTargetFrame then return end
+    if InCombatLockdown() then
+        nativePending = true
+    elseif frame:IsShown() then
+        frame:Hide()
+    end
+end
+
+function Killer.SyncTargetWindow()
+    local rxp = Killer.GetRXP()
+    local t = rxp and rxp.targeting
+    local window = t and (t.activeTargetWindow or t.activeTargetFrame)
+    local frame = (window and (window.frame or window)) or _G.RXPTargetFrame
+    if not frame then return end
+    local suppress = Killer.killedModules.Targeting or ns.db.showTargets
+    if InCombatLockdown() then
+        nativePending = true
+        return
+    end
+    nativePending = false
+    local restore = nativeSuppressed and not suppress
+    nativeSuppressed = suppress
+    if frame ~= nativeTargetFrame then
+        nativeTargetFrame = frame
+        frame:HookScript("OnShow", hideNativeTargets)
+    end
+    if suppress then
+        hideNativeTargets(frame)
+    elseif restore and t and t.UpdateTargetFrame then
+        t:UpdateTargetFrame()
+    end
+end
+
+function Killer.OnTargetCombatEnd()
+    if nativePending then Killer.SyncTargetWindow() end
+end
+
 function Killer.ApplyModuleKills(rxp)
     rxp = rxp or Killer.GetRXP()
     if not rxp then
@@ -802,9 +843,12 @@ function Killer.ApplyModuleKills(rxp)
             t.ticker = nil
         end
         silenceModule(t)
-        hideFrameHard(_G.RXPTargetFrame)
-        if t.activeTargetFrame then
-            hideFrameHard(t.activeTargetFrame.frame or t.activeTargetFrame)
+        -- RXP schedules this when a parent objective adds/removes targets
+        -- without changing steps. Re-read active elements on the next flush.
+        t.UpdateUnitList = function()
+            if ns.db and ns.db.showTargets then
+                Killer.RequestRefresh(true)
+            end
         end
         t.UpdateEnemyList = NOOP
         t.UpdateTargetList = NOOP
@@ -817,6 +861,7 @@ function Killer.ApplyModuleKills(rxp)
         end
         recordKilled("Targeting")
     end
+    Killer.SyncTargetWindow()
 
     -- InventoryManager (BAG_UPDATE_DELAYED, LOOT_READY, MERCHANT_SHOW, DeleteJunk OnUpdate)
     if cfg.inventory and rxp.inventoryManager then

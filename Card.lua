@@ -48,7 +48,10 @@ local partyStepCardPool = {}
 local sideMemberHdrPool = {}
 local sideStepCardPool = {}
 local orderedSteps = {}
-local expandedParty = {}
+local previewPartyPins = {}
+local temporaryPartyPins = {}
+local expandedParty = temporaryPartyPins
+local pinnedMembersOut = {}
 local activePartyTab = nil
 local upcomingDivider
 
@@ -1544,8 +1547,9 @@ local function ensureSidePanel()
     end)
 
     sideCloseBtn = W.IconButton(sideHeader, "close", 16, 9, function()
-        for k in pairs(expandedParty) do
-            expandedParty[k] = nil
+        -- Closing this panel should leave absent teammates' pins alone.
+        for i = 1, #pinnedMembersOut do
+            expandedParty[pinnedMembersOut[i].shortName] = nil
         end
         renderLayout()
     end)
@@ -1658,8 +1662,6 @@ local function acquireSideMemberHdr(idx)
     sideMemberHdrPool[idx] = h
     return h
 end
-
-local pinnedMembersOut = {}
 
 local function hideSidePanel()
     lastSideCardCount = 0
@@ -2242,6 +2244,24 @@ renderLayout = function()
     local guide = state and state.guide
     local hasGuide = guide and not guide.empty and (state.totalSteps or 0) > 0
     local partyList, partyCount = Killer.GetPartyMembers()
+    -- Saved pins use the same short names as the party cache. Only teammates
+    -- with current step data render, and preview clicks never affect real pins.
+    if Killer.IsDebugPartyActive() then
+        expandedParty = previewPartyPins
+    elseif ns.db.rememberPartyPins == true then
+        expandedParty = ns.db.partyPins
+    else
+        expandedParty = temporaryPartyPins
+        if next(temporaryPartyPins) then
+            for k in pairs(partyActiveNames) do partyActiveNames[k] = nil end
+            for i = 1, partyCount do
+                partyActiveNames[partyList[i].shortName] = true
+            end
+            for k in pairs(temporaryPartyPins) do
+                if not partyActiveNames[k] then temporaryPartyPins[k] = nil end
+            end
+        end
+    end
     local tabMode = ns.db and ns.db.partyMode == "tabs"
     local showTabBar = (not minimized) and tabMode and partyCount > 0
 
@@ -2273,19 +2293,11 @@ renderLayout = function()
     body:Show()
     headerLine:Show()
 
-    -- Prune stale pinned members against all currently active party members
-    for k in pairs(partyActiveNames) do partyActiveNames[k] = nil end
     for i = 1, partyCount do
         local m = partyList[i]
         if m and m.shortName then
-            partyActiveNames[m.shortName] = true
             local resolvedIdx = ns.ResolvePartyStepIndex(m, guide)
             m.resolvedStep = resolvedIdx
-        end
-    end
-    for k in pairs(expandedParty) do
-        if not partyActiveNames[k] then
-            expandedParty[k] = nil
         end
     end
 
@@ -2615,6 +2627,7 @@ function Card.SetBackgroundAlpha(alpha)
     if ns.Items and ns.Items.ApplyBackgroundAlpha then
         ns.Items.ApplyBackgroundAlpha()
     end
+    ns.Targets.ApplyStyle()
 end
 
 function Card.SetFontSize(size)
@@ -2623,6 +2636,7 @@ function Card.SetFontSize(size)
     end
     ns.db.fontSize = ns.Clamp(math.floor((tonumber(size) or ns.FONT_DEFAULT_SIZE) + 0.5), ns.FONT_MIN_SIZE, ns.FONT_MAX_SIZE)
     applyFontSizes()
+    ns.Targets.ApplyStyle()
     renderLayout()
 end
 
@@ -2726,6 +2740,23 @@ function Card.SetSidePanelWidth(w)
     end
     ns.db.partyMatchWidth = false
     ns.db.partySideWidth = ns.Clamp(math.floor((tonumber(w) or ns.PARTY_SIDE_DEFAULT_WIDTH) + 0.5), ns.PARTY_SIDE_MIN_WIDTH, ns.PARTY_SIDE_MAX_WIDTH)
+    renderLayout()
+end
+
+function Card.SetRememberPartyPins(enabled)
+    if not ns.db then return end
+    enabled = enabled == true
+    if ns.db.rememberPartyPins == enabled then return end
+    -- Transfer the live selection so toggling the setting leaves the current
+    -- panel intact. The next layout prunes absent names in temporary mode.
+    if enabled then
+        ns.db.partyPins = temporaryPartyPins
+        temporaryPartyPins = {}
+    else
+        temporaryPartyPins = ns.db.partyPins
+        ns.db.partyPins = {}
+    end
+    ns.db.rememberPartyPins = enabled
     renderLayout()
 end
 

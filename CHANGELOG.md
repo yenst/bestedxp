@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.7
+
+- Open `/bxp settings` → **Party** and enable **Remember party pins by name** to reopen pinned panels when teammates resume sharing steps after zoning, rejoining or reloading.
+- Under **Widgets**, enable **Use BestedXP Active Targets** to replace the RXP window with clickable portraits or named rows. Move and resize the grid in EllesmereUI Unlock Mode or move it with `/bxp move`. Optional zone rares are possible spawns, with no background scanning.
+- Bind **Target and Mark Step NPC** under **Options → Keybindings → BestedXP**. BestedXP checks visible units once on a step change. Press the key to target and mark the selected NPC.
+- Settings, guide selection and import windows use EllesmereUI's skin when available. Standalone action buttons have rounded corners.
+
 ## v0.3.6
 
 - The Import Guides window now lists saved guides for other characters and shows how many guides RestedXP loaded for your current character. You can search and delete guides marked **saved only**.

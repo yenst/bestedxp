@@ -248,6 +248,31 @@ local function buildWidgetsTab(page, colW)
         function(v) ns.Items.SetButtonSize(v) end)
     y = y - 46
 
+    addSectionHeader(page, leftX, y, "Active Targets")
+    y = y - 20
+    addToggle(page, leftX, y, colW, "Use BestedXP Active Targets",
+        function() return ns.db.showTargets == true end,
+        function(v)
+            ns.db.showTargets = v
+            Killer.SyncTargetWindow()
+            ns.Targets.Refresh()
+        end)
+    y = y - 24
+    addToggle(page, leftX, y, colW, "Compact portrait buttons",
+        function() return ns.db.targetIcons == true end,
+        function(v) ns.db.targetIcons = v; ns.Targets.Refresh() end)
+    y = y - 24
+    addToggle(page, leftX, y, colW, "Include zone rares",
+        function() return ns.db.showZoneRares == true end,
+        function(v) ns.db.showZoneRares = v; ns.Targets.Refresh() end)
+    y = y - 32
+
+    local note = W.Text(page, 10, Theme.muted)
+    note:SetWordWrap(true)
+    note:SetWidth(colW)
+    note:SetPoint("TOPLEFT", page, "TOPLEFT", rightX, -116)
+    note:SetText("Replaces the RXP window. Hover for names, click to target and mark. Turn off portraits for a list. Move and resize in EUI Unlock Mode. Rares may be absent.")
+
     addSectionHeader(page, leftX, y, "Keybindings & Positioning")
     y = y - 18
 
@@ -255,7 +280,7 @@ local function buildWidgetsTab(page, colW)
     bindNote:SetWordWrap(true)
     bindNote:SetWidth(colW * 2 + 24)
     bindNote:SetPoint("TOPLEFT", page, "TOPLEFT", leftX, y)
-    bindNote:SetText("Bind 'Use Active Quest Item 1' and 'Skip Current Step' under Options -> Keybindings -> AddOns -> BestedXP.")
+    bindNote:SetText("Bind 'Target and Mark Step NPC', 'Use Active Quest Item 1' and 'Skip Current Step' under Options -> Keybindings -> BestedXP.")
     y = y - 34
 
     local moveBtn = W.Button(page, "Move Elements", 124, 22, function()
@@ -276,8 +301,9 @@ local function buildWidgetsTab(page, colW)
         else
             ns.Card.ResetPosition()
             ns.Items.ResetPosition()
+            ns.Targets.ResetPosition()
             ns.Arrow.ResetPosition()
-            ns.Print("Card, Quest Items, and Arrow positions reset.")
+            ns.Print("BestedXP positions reset.")
         end
     end)
     resetBtn:SetPoint("LEFT", moveBtn, "RIGHT", 8, 0)
@@ -333,6 +359,11 @@ local function buildPartyTab(page, colW)
             end
             ns.Card.Refresh()
         end)
+    y = y - 30
+
+    addToggle(page, 0, y, fullW, "Remember party pins by name across groups and reloads",
+        function() return ns.db.rememberPartyPins == true end,
+        function(v) ns.Card.SetRememberPartyPins(v) end)
     y = y - 30
 
     addToggle(page, 0, y, fullW, "Match party pop-out width to Step Card",
@@ -408,6 +439,8 @@ local function buildPerformanceTab(page, colW)
                 ns.db.killModules[opt.key] = v
                 if v then
                     Killer.ApplyModuleKills()
+                elseif opt.key == "targeting" then
+                    ns.Print("Use /reload to restore RXP targeting. BestedXP Active Targets replaces its window when enabled.")
                 elseif opt.key == "communications" then
                     ns.Print("Communications enabled — /reload to activate party step sync.")
                 end
@@ -434,6 +467,8 @@ local TAB_BUILDERS = {
 
 -- Shared tabbed container builder (used by both /bxp settings & Blizzard Options)
 local function populateTabbedBody(parent, topY, colW)
+    local skin = Theme.skin
+    local themedTabs = skin and skin.Tab and skin.SetTabSelection
     local fullW = colW * 2 + 24
     local tabBar = CreateFrame("Frame", nil, parent)
     tabBar:SetHeight(TAB_BAR_H)
@@ -460,7 +495,9 @@ local function populateTabbedBody(parent, topY, colW)
             end
             local tb = tabButtons[tid]
             if tb then
-                if isActive then
+                if themedTabs then
+                    skin.SetTabSelection(tb, isActive)
+                elseif isActive then
                     tb.label:SetTextColor(unpack(Theme.accent))
                     tb.bg:SetColorTexture(1, 1, 1, 0.05)
                     tb.underline:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.95)
@@ -483,28 +520,24 @@ local function populateTabbedBody(parent, topY, colW)
         tb:SetPoint("TOPLEFT", tabBar, "TOPLEFT", tx, 0)
         tx = tx + btnW + 4
 
-        tb.bg = tb:CreateTexture(nil, "BACKGROUND")
-        tb.bg:SetAllPoints()
-        tb.bg:SetColorTexture(1, 1, 1, 0)
-
-        tb.hover = tb:CreateTexture(nil, "BACKGROUND", nil, 1)
-        tb.hover:SetAllPoints()
-        tb.hover:SetColorTexture(unpack(Theme.hoverWash))
-        tb.hover:Hide()
-
-        tb.underline = tb:CreateTexture(nil, "OVERLAY")
-        tb.underline:SetHeight(2)
-        tb.underline:SetPoint("BOTTOMLEFT", 2, 0)
-        tb.underline:SetPoint("BOTTOMRIGHT", -2, 0)
-        tb.underline:Hide()
-
         tb.label = W.Text(tb, 11, Theme.muted, "CENTER")
         tb.label:SetPoint("CENTER", 0, 0)
         tb.label:SetText(spec.label)
-
-        tb:SetScript("OnEnter", function(self) self.hover:Show() end)
-        tb:SetScript("OnLeave", function(self) self.hover:Hide() end)
         tb:SetScript("OnClick", function() selectTab(spec.id) end)
+        if themedTabs then
+            tb.Text = tb.label
+            skin.Tab(tb)
+        else
+            tb.bg = tb:CreateTexture(nil, "BACKGROUND")
+            tb.bg:SetAllPoints()
+            tb.hover = tb:CreateTexture(nil, "HIGHLIGHT")
+            tb.hover:SetAllPoints()
+            tb.hover:SetColorTexture(unpack(Theme.hoverWash))
+            tb.underline = tb:CreateTexture(nil, "OVERLAY")
+            tb.underline:SetHeight(2)
+            tb.underline:SetPoint("BOTTOMLEFT", 2, 0)
+            tb.underline:SetPoint("BOTTOMRIGHT", -2, 0)
+        end
         tabButtons[spec.id] = tb
 
         local page = CreateFrame("Frame", nil, parent)

@@ -12,6 +12,13 @@ local MinimapUI = ns.Minimap
 local events = CreateFrame("Frame")
 local initialized = false
 
+-- Register binding strings at addon load, before the keybinding UI builds its categories.
+_G.BINDING_HEADER_BESTEDXP = ns.TITLE
+_G.BINDING_HEADER_BESTEDXP_ACTIONS = "Guide Actions"
+_G["BINDING_NAME_CLICK BestedXPItemButton1:LeftButton"] = "Use Active Quest Item 1"
+_G["BINDING_NAME_CLICK BestedXPStepTarget:LeftButton"] = "Target and Mark Step NPC"
+_G.BINDING_NAME_BESTEDXP_SKIP = "Skip Current Step"
+
 local function queryInstanceState()
     if type(_G.IsInInstance) ~= "function" then
         return false, "none", nil
@@ -37,6 +44,7 @@ function ns.ApplyVisibility()
         Card.Hide()
     end
     Items.Refresh()
+    ns.Targets.Refresh()
     Arrow.Refresh()
     if SettingsUI and SettingsUI.Refresh then
         SettingsUI.Refresh()
@@ -299,8 +307,9 @@ local function handleSlash(msg)
         else
             Card.ResetPosition()
             Items.ResetPosition()
+            ns.Targets.ResetPosition()
             Arrow.ResetPosition()
-            ns.Print("Card, Quest Items, and Arrow positions reset.")
+            ns.Print("BestedXP positions reset.")
         end
     elseif cmd == "kill" or cmd == "reattach" then
         Killer.Attach()
@@ -324,6 +333,7 @@ local function bootstrap()
     Theme.Load()
     Card.Init()
     Items.Init()
+    ns.Targets.Init()
     Arrow.Init()
     if MinimapUI and MinimapUI.Init then
         MinimapUI.Init()
@@ -332,9 +342,6 @@ local function bootstrap()
 
     Killer.Attach()
 
-    _G.BINDING_HEADER_BESTEDXP = ns.TITLE
-    _G["BINDING_NAME_CLICK BestedXPItemButton1:LeftButton"] = "Use Active Quest Item 1"
-    _G.BINDING_NAME_BESTEDXP_SKIP = "Skip Current Step"
     _G.BestedXP_SkipStep = function()
         Killer.SkipCurrentStep()
     end
@@ -348,6 +355,8 @@ events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_LEAVING_WORLD")
 events:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+events:RegisterEvent("ZONE_CHANGED")
+events:RegisterEvent("ZONE_CHANGED_INDOORS")
 events:RegisterEvent("BAG_UPDATE_DELAYED")
 events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
@@ -384,7 +393,10 @@ events:SetScript("OnEvent", function(_, event, arg1)
         end
     elseif event == "PLAYER_LEAVING_WORLD" then
         Killer.SetInWorld(false)
+    elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
+        if ns.db and ns.db.showZoneRares then ns.Targets.Refresh() end
     elseif event == "ZONE_CHANGED_NEW_AREA" then
+        ns.Targets.Refresh()
         ns.UpdateInstanceVisibility()
         if Killer.inWorld then
             Arrow.Refresh()
@@ -406,6 +418,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
         Card.SetCombatHidden(false)
         Card.OnCombatEnd()
         Items.OnCombatEnd()
+        Killer.OnTargetCombatEnd()
+        ns.Targets.OnCombatEnd()
     elseif event == "GROUP_ROSTER_UPDATE" or event == "GROUP_LEFT" then
         Killer.PrunePartyMembers()
     elseif event == "UNIT_PORTRAIT_UPDATE" then

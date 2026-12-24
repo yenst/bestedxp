@@ -397,7 +397,7 @@ function Mover.ResetAll()
         end
     end
     Mover.RefreshOverlays()
-    ns.Print("Card, Party Pop-Out, Quest Items, and Arrow positions reset.")
+    ns.Print("BestedXP positions reset.")
 end
 
 function Mover.OnCombatStart()

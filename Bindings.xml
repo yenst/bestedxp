@@ -1,6 +1,7 @@
 <Bindings>
-    <Binding name="CLICK BestedXPItemButton1:LeftButton" header="BESTEDXP" category="ADDONS"/>
-    <Binding name="BESTEDXP_SKIP" category="ADDONS">
+    <Binding name="CLICK BestedXPItemButton1:LeftButton" header="BESTEDXP_ACTIONS" category="BINDING_HEADER_BESTEDXP"/>
+    <Binding name="CLICK BestedXPStepTarget:LeftButton" category="BINDING_HEADER_BESTEDXP"/>
+    <Binding name="BESTEDXP_SKIP" category="BINDING_HEADER_BESTEDXP">
         if BestedXP_SkipStep then BestedXP_SkipStep() end
     </Binding>
 </Bindings>

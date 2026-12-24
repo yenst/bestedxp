@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.ADDON = ADDON
 ns.TITLE = "BestedXP"
-ns.VERSION = "0.3.6"
+ns.VERSION = "0.3.7"
 ns.ICON = "Interface\\AddOns\\BestedXP\\Media\\icon"
 
 ns.CARD_MIN_WIDTH = 220
@@ -43,9 +43,15 @@ ns.DEFAULTS = {
     expandUpwards = false,
     upcomingCount = 6,
     showItems = true,
+    showTargets = false,
+    targetIcons = true,
+    targetsWidth = 192,
+    showZoneRares = false,
     showArrow = true,
     showPartySteps = true,
     partyMode = "minimal",
+    rememberPartyPins = false,
+    partyPins = {},
     partyPortraitSide = "left",
     progressBar = true,
     stepSound = false,

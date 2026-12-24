@@ -4,7 +4,7 @@
 
 Performance-first, EllesmereUI-styled frontend and runtime module killer for **RestedXP Guides** (`RXPGuides`) on **World of Warcraft: Forever** (`Interface: 16001`).
 
-Keeps `RXPGuides` running purely as a headless quest/step/waypoint engine while replacing its heavy AceGUI/legacy UI, per-frame arrow loop, 75 ms legacy ticker, and 8 background sidecar modules with three ultra-lean flat-dark frames matching **Raccoon** & **Marketplace**.
+Uses `RXPGuides` for quest, step and waypoint data. BestedXP replaces the guide window, item bar and waypoint arrow, with optional party panels and Active Targets. You can disable eight background modules individually.
 
 ## Measured Performance (WoW Forever `16001`)
 
@@ -42,7 +42,17 @@ Run `/bxp bench` anytime in-game, or compare A/B with `BestedXP` off vs on using
 - **Quest Tracker Replacement:** Optional setting (**Hide quest tracker while a guide is active** / `/bxp tracker`) cleanly hides `EUI_CustomQuestTracker` and Blizzard's `ObjectiveTrackerFrame` while a guide is active (including combat-safe `alpha=0` clamping) and restores only what was visible before.
 - **Quest Items Bar (`BestedXP_Items`):** Clean horizontal strip for `.use` / `.cast` / macro steps with instant icon resolution for uncached custom quest items, stack counts, tooltips, cooldown spirals, and `Bindings.xml` hotkey support (`Use Active Quest Item 1`).
 - **Waypoint Arrow (`BestedXP_Arrow`):** Minimal directional arrow with outlined label & yard readout, turning green when aligned with the waypoint.
-- **Full EllesmereUI Integration:** Live accent/font tracking via `EllesmereUI.RegisterSkin("BestedXP", ...)` and independent Unlock Mode positioning (plus Card width & max-height resizing) for all three elements. Works standalone with matching flat-dark defaults if EllesmereUI isn't installed.
+- **Full EllesmereUI Integration:** Live accent/font tracking via `EllesmereUI.RegisterSkin("BestedXP", ...)` and independent Unlock Mode positioning (plus Card width & max-height resizing). Works standalone with matching flat-dark defaults if EllesmereUI isn't installed.
+
+### Optional party pins and active targets
+
+Open `/bxp settings` to enable either feature. Both start off.
+
+With Active Targets enabled, bind **Target and Mark Step NPC** under **Options → Keybindings → BestedXP**. On a step change BestedXP checks the current target, mouseover, interacting NPC and visible nameplates once. It prepares the first matching live NPC or falls back to the first guide name on that step. Press the key to target and mark it. Forever requires a player action. The binding ignores extra zone rares and keeps its previous action during combat until lockdown ends.
+
+- **Party → Remember party pins by name** saves your pins across groups and reloads. When a teammate shares progress again, their panel reopens. Live sync requires **Kill Communications** unchecked under Performance and a reload. Pins are account-wide and match character names without realm suffixes. Unpin to forget one name, or turn the option off to clear all saved pins.
+- **Widgets → Use BestedXP Active Targets** shows a compact grid of NPCs from active guide steps. Each button shows a raid marker until WoW supplies a matching portrait through a nameplate, target, mouseover or NPC interaction. Hover for names or disable **Compact portrait buttons** for named rows. Click to clear your target, select an exact match and apply the displayed raid marker when permitted. A miss leaves you without a target. **Include zone rares** adds possible spawns from RXP’s zone list. It does not detect whether they are alive. You can leave **Kill Targeting** enabled.
+- Enabling BestedXP Active Targets hides RXP’s own window without changing the **Kill Targeting** setting. In EllesmereUI Unlock Mode, move **BestedXP Active Targets** and set its maximum width. The compact grid fits its contents during play and shows its title and full width while moving. You can also move it with `/bxp move`. Changes to secure buttons wait until combat ends.
 
 ## Slash Commands
 
@@ -55,7 +65,7 @@ Run `/bxp bench` anytime in-game, or compare A/B with `BestedXP` off vs on using
 - `/bxp min` — collapse/expand step card
 - `/bxp show` / `/bxp hide` — show or hide BestedXP
 - `/bxp tracker` — toggle hiding the quest tracker while a guide is active
-- `/bxp lock` / `/bxp reset` — lock direct dragging or reset Card, Items, and Arrow positions
+- `/bxp lock` / `/bxp reset` — lock direct dragging or reset all positions
 
 ## Development
 

@@ -2,7 +2,7 @@ local _, ns = ...
 
 -- Reusable flat UI primitives matching Raccoon & Marketplace's EllesmereUI look:
 -- pixel-perfect 4-strip borders, neutral dark surfaces, slim draggable scrollbar,
--- flat checkboxes, flat buttons, and live EUI font/accent updates.
+-- rounded buttons and live EUI font/accent updates.
 local Theme = ns.Theme
 local W = {}
 ns.W = W
@@ -21,6 +21,7 @@ local euiIcons = {
 }
 
 local ICON_CROP = 0.07
+local CIRCLE_MASK = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
 local SCROLL_TRACK_WIDTH = 6
 local SCROLL_THUMB_WIDTH = 4
 local SCROLL_MIN_THUMB = 18
@@ -245,27 +246,63 @@ function W.Panel(parent, styleOrBg, borderColor, frameName)
     return frame
 end
 
+-- Standalone equivalent of the skin's four-pixel control radius. The end
+-- circles and two strips resize by anchoring, without a resize handler.
+local function roundedLayer(parent, level, inset, radius)
+    local parts = {}
+    local function strip(left, top, right, bottom)
+        local tex = parent:CreateTexture(nil, "BACKGROUND", nil, level)
+        tex:SetPoint("TOPLEFT", left, -top)
+        tex:SetPoint("BOTTOMRIGHT", -right, bottom)
+        parts[#parts + 1] = tex
+    end
+    if parent.CreateMaskTexture then
+        local edge = inset + radius
+        strip(edge, inset, edge, inset)
+        strip(inset, edge, inset, edge)
+        for _, corner in ipairs({ "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" }) do
+            local tex = parent:CreateTexture(nil, "BACKGROUND", nil, level)
+            tex:SetSize(radius * 2, radius * 2)
+            tex:SetPoint(corner, corner:find("LEFT") and inset or -inset, corner:find("TOP") and -inset or inset)
+            local mask = parent:CreateMaskTexture()
+            mask:SetTexture(CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            mask:SetAllPoints(tex)
+            tex:AddMaskTexture(mask)
+            parts[#parts + 1] = tex
+        end
+    else
+        strip(inset, inset, inset, inset)
+    end
+    function parts:SetColor(color)
+        -- Opaque pieces keep the overlapping joins invisible.
+        for i = 1, #self do self[i]:SetColorTexture(color[1], color[2], color[3], 1) end
+    end
+    return parts
+end
+
 function W.Button(parent, label, width, height, onClick)
     local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(width or 60, height or 22)
-    btn.bg = makeSolid(btn, "BACKGROUND", Theme.bgRaised, -4)
-    btn.border = W.Border(btn, Theme.borderControl, "BORDER", -3)
     btn.label = W.Text(btn, 11, Theme.text, "CENTER")
     btn.label:SetPoint("CENTER")
     btn.label:SetText(label or "")
+    if onClick then btn:SetScript("OnClick", onClick) end
+    local skin = Theme.skin
+    if skin and skin.Button then
+        skin.Button(btn)
+    else
+        btn.border = roundedLayer(btn, -4, 0, 4)
+        btn.bg = roundedLayer(btn, -3, 1, 3)
+    end
     btn._selected = false
     btn._unselectedText = Theme.text
 
-    local function syncRestState(self)
-        if self._selected then
-            self.bg:SetColorTexture(unpack(Theme.bgHover))
-            self.border:SetColor(Theme.accent)
-            self.label:SetTextColor(unpack(Theme.accent))
-        else
-            self.bg:SetColorTexture(unpack(Theme.bgRaised))
-            self.border:SetColor(Theme.borderControl)
-            self.label:SetTextColor(unpack(self._unselectedText or Theme.text))
+    local function sync(self)
+        if self.bg then
+            self.bg:SetColor(self._hovered and Theme.bgHover or Theme.bgRaised)
+            self.border:SetColor(self._selected and Theme.accent or Theme.borderControl)
         end
+        self.label:SetTextColor(unpack(self._selected and Theme.accent or self._unselectedText))
     end
 
     function btn:SetSelected(active, unselectedTextColor)
@@ -273,17 +310,15 @@ function W.Button(parent, label, width, height, onClick)
         if unselectedTextColor then
             self._unselectedText = unselectedTextColor
         end
-        syncRestState(self)
+        sync(self)
     end
 
-    btn:SetScript("OnEnter", function(self)
-        self.bg:SetColorTexture(unpack(Theme.bgHover))
-        self.border:SetColor(Theme.accent)
-    end)
-    btn:SetScript("OnLeave", syncRestState)
-    if onClick then
-        btn:SetScript("OnClick", onClick)
+    if btn.bg then
+        btn:SetScript("OnEnter", function(self) self._hovered = true; sync(self) end)
+        btn:SetScript("OnLeave", function(self) self._hovered = false; sync(self) end)
     end
+    sync(btn)
+    W.TrackAccent(function() sync(btn) end)
     return btn
 end
 
@@ -345,8 +380,6 @@ function W.CloseButton(parent, size, onClick)
     return W.IconButton(parent, "close", size, 10, onClick)
 end
 
-local CIRCLE_MASK = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
-
 -- Circular orb close button (appears on header hover to completely hide BestedXP).
 function W.CloseOrb(parent, size, onClick)
     local sz = size or 16
@@ -405,7 +438,7 @@ function W.CloseOrb(parent, size, onClick)
 end
 
 -- Flat 13x13 checkbox matching EllesmereUI's crisp check box aesthetic.
-function W.Checkbox(parent, size, onClick)
+function W.Checkbox(parent, size, onClick, useAccent)
     local boxSize = size or 13
     local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(boxSize, boxSize)
@@ -423,7 +456,7 @@ function W.Checkbox(parent, size, onClick)
     function btn:SetChecked(checked)
         self.checked = checked == true
         if self.checked then
-            local c = Theme.done
+            local c = useAccent and Theme.accent or Theme.done
             self.fill:SetColorTexture(c[1], c[2], c[3], 0.92)
             self.fill:Show()
             self.border:SetColor(c[1], c[2], c[3], 0.85)
@@ -438,7 +471,7 @@ function W.Checkbox(parent, size, onClick)
     end)
     btn:SetScript("OnLeave", function(self)
         if self.checked then
-            local c = Theme.done
+            local c = useAccent and Theme.accent or Theme.done
             self.border:SetColor(c[1], c[2], c[3], 0.85)
         else
             self.border:SetColor(Theme.borderControl)
@@ -454,7 +487,21 @@ end
 function W.SettingCheckbox(parent, label, onChange)
     local row = CreateFrame("Button", nil, parent)
     row:SetHeight(22)
-    local box = W.Checkbox(row, 14)
+    local skin = Theme.skin
+    local box
+    if skin and skin.Checkbox then
+        box = CreateFrame("CheckButton", nil, row)
+        box:SetSize(14, 14)
+        local mark = box:CreateTexture(nil, "ARTWORK")
+        mark:SetPoint("TOPLEFT", 3, -3)
+        mark:SetPoint("BOTTOMRIGHT", -3, 3)
+        mark:SetColorTexture(1, 1, 1, 1)
+        box:SetCheckedTexture(mark)
+        skin.Checkbox(box)
+    else
+        box = W.Checkbox(row, 14, nil, true)
+        W.TrackAccent(function() box:SetChecked(row.checked) end)
+    end
     box:SetPoint("LEFT", 0, 0)
     box:EnableMouse(false)
 
@@ -466,20 +513,23 @@ function W.SettingCheckbox(parent, label, onChange)
     row.box = box
     row.text = text
     function row:SetChecked(v)
-        box:SetChecked(v)
+        self.checked = v == true
+        box:SetChecked(self.checked)
     end
     function row:GetChecked()
-        return box.checked
+        return self.checked
     end
     row:SetScript("OnEnter", function()
-        box.border:SetColor(Theme.accent)
+        if box.border then box.border:SetColor(Theme.accent) end
+        text:SetTextColor(unpack(Theme.accent))
     end)
     row:SetScript("OnLeave", function()
-        box:SetChecked(box.checked)
+        if box.border then box:SetChecked(row.checked) end
+        text:SetTextColor(unpack(Theme.text))
     end)
     row:SetScript("OnClick", function(self)
-        local nextVal = not box.checked
-        box:SetChecked(nextVal)
+        local nextVal = not self.checked
+        self:SetChecked(nextVal)
         if onChange then
             onChange(nextVal)
         end
@@ -747,6 +797,10 @@ end
 -- Builds a clean flat window shell with header bar, title, close button, and drag-move.
 function W.Window(name, width, height, titleText)
     local win = W.Panel(UIParent, Theme.bg, Theme.border, name)
+    local skin = Theme.skin
+    if skin and skin.Shell then
+        skin.Shell(win.bgFrame, { noTopBar = true })
+    end
     win:SetSize(width, height)
     win:SetFrameStrata("DIALOG")
     if win.SetToplevel then
@@ -785,6 +839,7 @@ function W.Window(name, width, height, titleText)
 
     local close = W.CloseButton(header, 18, function() win:Hide() end)
     close:SetPoint("RIGHT", -4, 0)
+    if skin and skin.CloseButton then skin.CloseButton(close) end
 
     local div = W.Line(win, Theme.hairline)
     div:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, 0)
