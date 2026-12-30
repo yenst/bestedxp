@@ -1,15 +1,15 @@
 ## Interface: 16001
 ## Title: |cff5cc8ffBestedXP|r
-## Notes: Ultra-lightweight EllesmereUI-styled frontend & runtime module killer for RestedXP Guides.
+## Notes: Lightweight frontend and module controls for RestedXP Guides, with optional DaylightUI and EllesmereUI styling.
 ## Author: yenst
-## Version: 0.3.7
+## Version: 0.3.8
 ## X-License: MIT
 ## X-Curse-Project-ID: 1853859
 ## X-Website: https://github.com/yenst/bestedxp
 ## IconTexture: Interface\AddOns\BestedXP\Media\icon
 ## SavedVariables: BestedXPDB
 ## Dependencies: RXPGuides
-## OptionalDeps: EllesmereUI, EllesmereUIBlizzardSkin, LibDataBroker-1.1, LibDBIcon-1.0
+## OptionalDeps: DaylightUI, EllesmereUI, EllesmereUIBlizzardSkin, LibDataBroker-1.1, LibDBIcon-1.0
 
 embeds.xml
 

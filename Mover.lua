@@ -1,7 +1,6 @@
 local _, ns = ...
 
--- Standalone Move Mode for repositioning all BestedXP elements without
--- EllesmereUI (and coexisting cleanly when EllesmereUI is loaded).
+-- Standalone Move Mode plus Daylight handles for the same elements.
 -- Performance & safety:
 --   * Zero OnUpdate scripts (overlays track target frames natively via SetAllPoints).
 --   * Lazy frame creation (no frames built until Move Mode is opened).
@@ -130,6 +129,7 @@ local function attachInteractiveHandlers(widget, ov, spec)
         if spec.onDragStop then
             spec.onDragStop(target)
         end
+        Mover.SyncDaylight(spec.key)
         Mover.RefreshOverlays()
     end)
 
@@ -139,6 +139,7 @@ local function attachInteractiveHandlers(widget, ov, spec)
         end
         if spec.onReset then
             spec.onReset()
+            Mover.SyncDaylight(spec.key, true)
         end
         Mover.RefreshOverlays()
     end)
@@ -261,6 +262,66 @@ local function applyTheme()
     end
 end
 
+-- The profile wins over the standalone location. The same mutable default
+-- lets /bxp move work before Daylight has saved a spot for this piece.
+local dayMovers = {}
+local listening = false
+
+local function capture(entry)
+    local f = entry.frame
+    local p, rel, rp, x, y = f:GetPoint(1)
+    if not p then return false end
+    local scale = f:GetScale() or 1
+    local home = entry.home
+    home[1], home[2], home[3] = p, rel or UIParent, rp or p
+    home[4], home[5] = (x or 0) * scale, (y or 0) * scale
+    return true
+end
+
+function Mover.InDaylight(key)
+    return dayMovers[key] ~= nil
+end
+
+function Mover.SyncDaylight(key, reset)
+    local entry = dayMovers[key]
+    if not entry or inCombat() or not capture(entry) then return end
+    local plugin = Theme.plugin
+    if reset then
+        if plugin.ResetMover then plugin.ResetMover(entry.id) end
+    elseif plugin.SaveMover then
+        plugin.SaveMover(entry.id)
+    end
+end
+
+local function registerDaylight(spec)
+    local plugin, api = Theme.plugin, Theme.daylight
+    if not (plugin and plugin.RegisterMover and api.On and api.IsUnlocked) or inCombat() then return end
+    local key = spec.key
+    if dayMovers[key] then return end
+    if not listening then
+        listening = true
+        api.On("UnlockChanged", function()
+            local unlocked = api.IsUnlocked()
+            if unlocked and active then Mover.SetActive(false, true) end
+            for _, item in ipairs(elements) do
+                -- Optional elements can be switched on after login.
+                if unlocked and not dayMovers[item.key] then registerDaylight(item) end
+                if dayMovers[item.key] and item.setUnlock then item.setUnlock(unlocked) end
+            end
+        end, ns.TITLE)
+    end
+    local f = spec.getFrame and spec.getFrame()
+    if not f then return end
+    local id = key == "BestedXP_PartySide" and "party" or key:gsub("^BestedXP_", ""):lower()
+    local entry = { id = id, frame = f, home = {} }
+    if not capture(entry) or not plugin.RegisterMover(f, id, ns.TITLE .. " " .. spec.label, entry.home) then return end
+    dayMovers[key] = entry
+    if f:GetScript("OnDragStop") then
+        f:HookScript("OnDragStop", function() Mover.SyncDaylight(key) end)
+    end
+    if api.IsUnlocked() and spec.setUnlock then spec.setUnlock(true) end
+end
+
 -- Public API ----------------------------------------------------------------
 
 function Mover.Register(spec)
@@ -278,6 +339,7 @@ function Mover.Register(spec)
         elements[#elements + 1] = spec
     end
     elementByKey[spec.key] = spec
+    registerDaylight(spec)
 end
 
 function Mover.IsActive()
@@ -306,6 +368,10 @@ function Mover.SetActive(enable, silent)
     local want = enable == true
     if want == active then
         return active
+    end
+    if want and listening and Theme.daylight.IsUnlocked() then
+        if not silent then ns.Print("Daylight UI is already unlocked. Use /dui lock first.") end
+        return false
     end
     if want and inCombat() then
         if not silent then
@@ -394,6 +460,7 @@ function Mover.ResetAll()
         local spec = elements[i]
         if spec.onReset then
             spec.onReset()
+            Mover.SyncDaylight(spec.key, true)
         end
     end
     Mover.RefreshOverlays()

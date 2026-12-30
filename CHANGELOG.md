@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.8
+
+- Use `/dui unlock` to position the guide, party panel, quest items, Active Targets and waypoint arrow. BestedXP follows your DaylightUI theme and offers a data text launcher.
+- Enable **Hide quest tracker while a guide is active** to share one spot with Daylight’s tracker, header and quest items. Closing or clearing the guide restores the tracker. Changes to protected buttons wait until combat ends.
+- Use `/bxp guides` to pick a guide even when the empty card is hidden.
+
 ## v0.3.7
 
 - Open `/bxp settings` → **Party** and enable **Remember party pins by name** to reopen pinned panels when teammates resume sharing steps after zoning, rejoining or reloading.

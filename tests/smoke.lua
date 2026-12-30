@@ -131,6 +131,18 @@ local function makeFrame(ftype, name, parent, template)
     end
     function f:SetAllPoints() end
     function f:GetParent() return self._parent end
+    function f:SetParent(owner)
+        assert(not inCombat, "frame reparented during combat")
+        local old = self._parent
+        if old then
+            for i, child in ipairs(old._children) do
+                if child == self then table.remove(old._children, i) break end
+            end
+        end
+        self._parent = owner
+        if owner then owner._children[#owner._children + 1] = self end
+    end
+    function f:IsVisible() return self._shown and (not self._parent or self._parent:IsVisible()) end
     function f:Show()
         self._shown = true
         if self._scripts.OnShow then self._scripts.OnShow(self) end
@@ -558,6 +570,9 @@ _G.LibStub = setmetatable({}, {
 
 -- Load files strictly in BestedXP.toc order ---------------------------------
 
+-- tests/daylight.lua injects optional checks into the shared mock login.
+local daylight, afterLogin = ...
+if type(daylight) ~= "function" then daylight = nil end
 local ns = {}
 local tocFiles = {}
 local tocXmlFiles = {}
@@ -583,21 +598,25 @@ for i = 1, #tocFiles do
     chunk("BestedXP", ns)
 end
 
--- Fire EllesmereUI skin callback
 check(BINDING_HEADER_BESTEDXP == "BestedXP" and BINDING_HEADER_BESTEDXP_ACTIONS == "Guide Actions",
     "Keybinding category and header available before PLAYER_LOGIN")
-check(type(skinCallback) == "function", "registered with EllesmereUI.RegisterSkin")
-skinCallback({
-    Button = function(btn) btn._skinButton = true end,
-    Shell = function(frame) frame._skinShell = true end,
-    CloseButton = function(btn) btn._skinClose = true end,
-    Checkbox = function(box) box._skinCheckbox = true end,
-    Tab = function(tab) tab._skinTab = tab.Text:GetText() end,
-    SetTabSelection = function(tab, value) tab._skinSelected = value end,
-    GetAccentColor = function() return currentAccent[1], currentAccent[2], currentAccent[3] end,
-    GetFont = function() return "Fonts\\CUSTOM.TTF", "OUTLINE" end,
-    OnLooksChanged = function(cb) looksChangedCb = cb end,
-})
+-- Fire the skin callback only in the EllesmereUI suite.
+if daylight then
+    check(skinCallback == nil, "only one UI suite owns the skin")
+else
+    check(type(skinCallback) == "function", "registered with EllesmereUI.RegisterSkin")
+    skinCallback({
+        Button = function(btn) btn._skinButton = true end,
+        Shell = function(frame) frame._skinShell = true end,
+        CloseButton = function(btn) btn._skinClose = true end,
+        Checkbox = function(box) box._skinCheckbox = true end,
+        Tab = function(tab) tab._skinTab = tab.Text:GetText() end,
+        SetTabSelection = function(tab, value) tab._skinSelected = value end,
+        GetAccentColor = function() return currentAccent[1], currentAccent[2], currentAccent[3] end,
+        GetFont = function() return "Fonts\\CUSTOM.TTF", "OUTLINE" end,
+        OnLooksChanged = function(cb) looksChangedCb = cb end,
+    })
+end
 
 -- Simulate PLAYER_LOGIN (still on loading screen -> headless ticker must stay paused)
 local eventFrame = allFrames[#allFrames]
@@ -605,7 +624,7 @@ local onEvent = eventFrame:GetScript("OnEvent")
 check(type(onEvent) == "function", "Core event handler registered")
 onEvent(eventFrame, "PLAYER_LOGIN")
 flushTimers()
-do
+if not daylight then
     local general, widgets, toggle, action
     for _, f in ipairs(allFrames) do
         if f._skinTab == "General" then general = f end
@@ -623,9 +642,17 @@ end
 check(ns.Killer.inWorld == false, "inWorld stays false before PLAYER_ENTERING_WORLD")
 newTickers[1].fn()
 check(mockRXP.updateBottomFrame == true, "headless ticker does NOT run during loading screen")
+if daylight and afterLogin then afterLogin(ns) end
 onEvent(eventFrame, "PLAYER_ENTERING_WORLD")
 flushTimers()
 check(ns.Killer.inWorld == true, "inWorld becomes true on PLAYER_ENTERING_WORLD")
+
+if daylight then
+    return daylight(ns, ldbObjects, unlockElements, function(on)
+        inCombat = on
+        onEvent(eventFrame, on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")
+    end, flushTimers)
+end
 
 -- 1. Verify Module Killer & UI Suppression ----------------------------------
 check(ns.Killer.attached == true, "Killer attached to RXPGuides")

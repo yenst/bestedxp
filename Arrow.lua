@@ -208,7 +208,7 @@ function Arrow.Refresh()
     if not frame then
         return
     end
-    frame:SetScale(arrowScale())
+    if not ns.Mover.InDaylight("BestedXP_Arrow") then frame:SetScale(arrowScale()) end
 
     local enabled = ns.IsEffectivelyEnabled() and ((not ns.db) or ns.db.showArrow ~= false)
     if not enabled and not unlockActive then
@@ -268,7 +268,9 @@ function Arrow.SetScale(scale)
         return
     end
     ns.db.arrowScale = ns.Clamp(tonumber(scale) or ns.ARROW_DEFAULT_SCALE, ns.ARROW_MIN_SCALE, ns.ARROW_MAX_SCALE)
-    if frame then
+    if ns.Mover.InDaylight("BestedXP_Arrow") and Theme.plugin.SetMoverScale then
+        Theme.plugin.SetMoverScale("arrow", ns.db.arrowScale)
+    elseif frame then
         frame:SetScale(ns.db.arrowScale)
     end
 end
@@ -455,6 +457,11 @@ function Arrow.Init()
     applyPosition()
     registerWithEllesmere()
     registerWithMover()
+    if ns.Mover.InDaylight("BestedXP_Arrow") and arrowScale() ~= 1 then
+        local api = Theme.daylight
+        local sizes = api.GetSetting and api.GetSetting("general", "frameScales")
+        if not (sizes and sizes["plugin.BestedXP.arrow"]) then Arrow.SetScale(arrowScale()) end
+    end
     Arrow.Refresh()
     return frame
 end

@@ -119,20 +119,74 @@ local function hookTrackerFrame(f)
     end
 end
 
-local function syncQuestTracker(hasGuide)
-    if hasGuide == nil then
-        local st = Killer.GetState()
-        local g = st and st.guide
-        hasGuide = g ~= nil and not g.empty and (st.totalSteps or 0) > 0
-    end
+function Card.DaylightTracker()
+    local api = Theme.daylight
+    return api and api.GetFrame and api.GetFrame("questtracker")
+end
 
-    local shouldHide = (ns.IsEffectivelyEnabled() and ns.db and ns.db.replaceQuestTracker == true)
-        and hasGuide == true
-        and not unlockActive
+-- Daylight 3.5 has no quest StandIn. Its tracker setting selects a provider
+-- at login. Its watchdog requires the tracker root to stay under UIParent
+-- and shown. Park its contents (including the header) and the separate
+-- secure item holder. A hidden parent preserves the native shown state,
+-- alpha, anchors and mouse flags even while Daylight refreshes its rows.
+local parkedList, parkedItems, waitingForGuide
+local parked, storage = {}, {}
+
+local function park(f, parent)
+    local under = storage[parent]
+    if not under then
+        under = CreateFrame("Frame", nil, parent)
+        under:Hide()
+        under:SetAllPoints(parent)
+        under:SetFrameLevel(parent:GetFrameLevel())
+        storage[parent] = under
+    end
+    parked[f] = parent
+    f:SetParent(under)
+end
+
+local function parkDaylight(list, combat)
+    local items = list and _G.DaylightUIQuestItems
+    if list == parkedList and items == parkedItems then return list ~= nil end
+    if combat then return false end
+    for f, parent in pairs(parked) do
+        parked[f] = nil
+        if f:GetParent() == storage[parent] then f:SetParent(parent) end
+    end
+    parkedList, parkedItems = nil, nil
+    if not list or not list.GetChildren then return false end
+    -- Snapshot before reparenting. Later rows are children of the scroll
+    -- view and new secure buttons belong to the same item holder.
+    local children = { list:GetChildren() }
+    for i = 1, #children do
+        local child = children[i]
+        if child ~= storage[list] and not (child.IsForbidden and child:IsForbidden()) then
+            park(child, list)
+        end
+    end
+    if items and items:GetParent() == UIParent then park(items, UIParent) end
+    parkedList, parkedItems = list, items
+    return true
+end
+
+local function syncQuestTracker(hasGuide)
+    local list = Card.DaylightTracker()
+    local combat = InCombatLockdown and InCombatLockdown()
+    local replace = ns.IsEffectivelyEnabled() and ns.db and ns.db.replaceQuestTracker == true
+        and not unlockActive and frame and (frame:IsShown() or waitingForGuide)
+    local active = replace and hasGuide
+    local parkedNow = parkDaylight(active and list or nil, combat)
+    -- In the shared slot a placeholder would cover the quest list. If the
+    -- guide first loads during combat, wait until we can take both holders.
+    local wait = replace and list and (not hasGuide or (combat and not parkedNow))
+    -- Daylight claims the game's managed frame at ADDON_LOADED, before
+    -- its own list exists. Do not hide, hook or fade that empty frame.
+    local owns = list or (Theme.daylight and _G.DaylightUI and _G.DaylightUI.questsOwnTracker)
+    local shouldHide = active and not owns
 
     trackerSuppressed = shouldHide
 
-    if InCombatLockdown and InCombatLockdown() then
+    if combat then
         pendingTrackerSync = true
         if shouldHide then
             for i = 1, #TRACKER_NAMES do
@@ -145,7 +199,7 @@ local function syncQuestTracker(hasGuide)
                 end
             end
         end
-        return
+        return wait
     end
     pendingTrackerSync = false
 
@@ -184,15 +238,20 @@ local function syncQuestTracker(hasGuide)
             end
         end
     end
+    return wait
 end
 
 function Card.SyncQuestTracker()
-    syncQuestTracker(nil)
+    if frame and (frame:IsShown() or waitingForGuide) then
+        Card.Refresh()
+    else
+        syncQuestTracker(false)
+    end
 end
 
 function Card.OnCombatEnd()
     if pendingTrackerSync then
-        syncQuestTracker(nil)
+        Card.SyncQuestTracker()
     end
 end
 
@@ -1086,6 +1145,7 @@ local function acquirePartyTab(idx)
                     ns.db.partySidePos = { point = np, relPoint = nrp, x = nx, y = ny }
                 end
             end
+            ns.Mover.SyncDaylight("BestedXP_PartySide")
             renderLayout()
         end
     end)
@@ -1473,9 +1533,16 @@ local function applySideScroll(offset)
     sideScrollContent:SetPoint("TOPRIGHT", sideScrollClip, "TOPRIGHT", 0, sideScrollOffset)
 end
 
-local function positionSidePanel()
+local function positionSidePanel(redock)
     if not (sideFrame and frame) then
         return
+    end
+    if not redock and ns.Mover.InDaylight("BestedXP_PartySide") then
+        local _, parent = sideFrame:GetPoint(1)
+        if parent == UIParent then
+            if sideDockBtn then sideDockBtn:Show() end
+            return
+        end
     end
     sideFrame:ClearAllPoints()
     local pos = ns.db and ns.db.partySidePos
@@ -1544,6 +1611,7 @@ local function ensureSidePanel()
             end
         end
         positionSidePanel()
+        ns.Mover.SyncDaylight("BestedXP_PartySide")
     end)
 
     sideCloseBtn = W.IconButton(sideHeader, "close", 16, 9, function()
@@ -2273,7 +2341,16 @@ renderLayout = function()
         minBtn:SetIcon(up and "expand" or "collapse")
     end
 
-    syncQuestTracker(hasGuide)
+    if syncQuestTracker(hasGuide) then
+        waitingForGuide = true
+        hideCloseOrbImmediately()
+        frame:Hide()
+        hideSidePanel()
+        return
+    elseif waitingForGuide then
+        waitingForGuide = false
+        frame:Show()
+    end
     renderHeaderBar(w, up, state, guide, hasGuide)
 
     if minimized then
@@ -2592,7 +2669,7 @@ function Card.Refresh()
     if not frame then
         return
     end
-    if not frame:IsShown() and not unlockActive and not sideUnlockActive then
+    if not frame:IsShown() and not waitingForGuide and not unlockActive and not sideUnlockActive then
         return
     end
     renderLayout()
@@ -2690,6 +2767,7 @@ function Card.Show()
 end
 
 function Card.Hide()
+    waitingForGuide = false
     hideCloseOrbImmediately()
     if guidePopup and guidePopup:IsShown() then
         guidePopup:Hide()
@@ -2706,9 +2784,11 @@ function Card.SetCombatHidden(inCombat)
         return
     end
     if ns.db and ns.db.hideInCombat and inCombat then
+        waitingForGuide = false
         hideCloseOrbImmediately()
         frame:Hide()
         hideSidePanel()
+        syncQuestTracker(false)
     elseif ns.IsEffectivelyEnabled() then
         frame:Show()
         renderLayout()
@@ -2731,7 +2811,8 @@ function Card.RedockSidePanel()
     if ns.db then
         ns.db.partySidePos = nil
     end
-    positionSidePanel()
+    positionSidePanel(true)
+    ns.Mover.SyncDaylight("BestedXP_PartySide", true)
 end
 
 function Card.SetSidePanelWidth(w)
@@ -2862,6 +2943,7 @@ local function buildHeaderBar()
         frame:StopMovingOrSizing()
         pinAnchorCorner()
         saveCurrentPoint()
+        ns.Mover.SyncDaylight("BestedXP_Card")
     end)
     header:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" and ns.Settings and ns.Settings.Toggle then
@@ -3006,6 +3088,7 @@ function Card.Init()
             resizing = false
             frame:SetScript("OnUpdate", nil)
             saveCurrentPoint()
+            ns.Mover.SyncDaylight("BestedXP_Card")
         end
     end)
 
@@ -3070,6 +3153,7 @@ function Card.Init()
     Theme.OnChange(function()
         accentBar:SetColorTexture(Theme.accent[1], Theme.accent[2], Theme.accent[3], 0.9)
         stepBadge:SetTextColor(unpack(Theme.accent))
+        applyBackgroundAlpha()
         renderLayout()
     end)
 
@@ -3092,6 +3176,7 @@ function Card.Init()
     applyChromeLayout()
     applyPosition()
     ensureSidePanel()
+    if Theme.daylight then positionSidePanel() end
     applyBackgroundAlpha()
     applyFontSizes()
     registerWithEllesmere()

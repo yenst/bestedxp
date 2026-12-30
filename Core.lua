@@ -300,7 +300,8 @@ local function handleSlash(msg)
     elseif cmd == "tracker" then
         ns.db.replaceQuestTracker = not ns.db.replaceQuestTracker
         Card.SyncQuestTracker()
-        ns.Print(ns.db.replaceQuestTracker and "Quest tracker hidden while a guide is active." or "Quest tracker restored.")
+        ns.Print(ns.db.replaceQuestTracker and "The guide replaces the quest tracker. Pick a guide with /bxp guides."
+            or "Quest tracker replacement off.")
     elseif cmd == "reset" then
         if ns.Mover then
             ns.Mover.ResetAll()
@@ -376,6 +377,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
         Killer.SetInWorld(true)
         ns.UpdateInstanceVisibility()
         Killer.Attach()
+        -- Daylight's Quests module may build its holders after our PLAYER_LOGIN.
+        if Theme.daylight and ns.db.replaceQuestTracker then Card.SyncQuestTracker() end
         local hasPending = (type(ns.STAGED_IMPORT) == "string" and ns.STAGED_IMPORT ~= "")
             or (ns.db and type(ns.db.pendingImport) == "string" and ns.db.pendingImport ~= "")
         if C_Timer and C_Timer.After then

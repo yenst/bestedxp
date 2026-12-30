@@ -134,11 +134,15 @@ local function setBorderColor(target, r, g, b, a)
         r, g, b, a = r[1], r[2], r[3], r[4]
     end
     a = a or 1
+    if Theme.daylight and not rawget(target, "border") then
+        target.border = W.Border(target, { r, g, b, a }, "OVERLAY")
+        return
+    end
     if target.border and target.border.SetColor then
         target.border:SetColor(r, g, b, a)
         return
     end
-    local eui = _G.EllesmereUI
+    local eui = not Theme.daylight and _G.EllesmereUI
     local pp = eui and (eui.PanelPP or eui.PP)
     if pp and pp.SetBorderColor then
         pp.SetBorderColor(target, r, g, b, a)
@@ -155,7 +159,7 @@ end
 local function applyTextFont(fs, size, explicitFlags)
     local flags = explicitFlags ~= nil and explicitFlags or (Theme.fontFlags or "")
     local useShadow = flags == "" and Theme.fontShadow ~= false
-    local eui = _G.EllesmereUI
+    local eui = not Theme.daylight and _G.EllesmereUI
     if eui and type(eui.PrimeFontShadow) == "function" then
         pcall(eui.PrimeFontShadow, fs, useShadow)
     end
@@ -212,6 +216,18 @@ function W.Line(parent, color)
     return line
 end
 
+-- Daylight owns the shell. Keep our content, click handlers and dimensions.
+local function daylightShell(frame, window)
+    local skin = Theme.daylight.Skin
+    local options = window and { window = true } or { borderPx = 1, noBevel = true }
+    local function redraw()
+        if (frame:GetWidth() or 0) > 0 and (frame:GetHeight() or 0) > 0 then skin(frame, options) end
+    end
+    frame:HookScript("OnSizeChanged", redraw)
+    Theme.OnChange(redraw)
+    redraw()
+end
+
 local PANEL_STYLES = {
     inset = { bg = "inset", border = "border", eui = { inset = true } },
     raised = { bg = "bgRaised", border = "border", eui = {} },
@@ -229,7 +245,10 @@ function W.Panel(parent, styleOrBg, borderColor, frameName)
 
     local spec = type(styleOrBg) == "string" and PANEL_STYLES[styleOrBg] or nil
     local S = Theme.skin
-    if S and type(S.Panel) == "function" and spec and spec.eui and not borderColor then
+    local window = frameName and styleOrBg == Theme.bg and borderColor == Theme.border
+    if Theme.daylight and Theme.daylight.Skin and (window or (spec and spec.eui and not borderColor)) then
+        daylightShell(bgFrame, window)
+    elseif S and type(S.Panel) == "function" and spec and spec.eui and not borderColor then
         S.Panel(bgFrame, spec.eui)
     else
         local fill = (spec and Theme[spec.bg])
@@ -281,6 +300,24 @@ local function roundedLayer(parent, level, inset, radius)
 end
 
 function W.Button(parent, label, width, height, onClick)
+    if Theme.daylight and Theme.daylight.Button then
+        local btn = Theme.daylight.Button(parent, "", height or 22)
+        btn:SetWidth(width or 60)
+        btn.label = W.Text(btn, 11, Theme.text, "CENTER")
+        btn.label:SetPoint("CENTER")
+        btn.label:SetText(label or "")
+        local selected, normal = false, Theme.text
+        local function paint()
+            btn.label:SetTextColor(unpack(selected and Theme.accent or normal))
+        end
+        function btn:SetSelected(active, color)
+            selected, normal = active == true, color or normal
+            paint()
+        end
+        W.TrackAccent(paint)
+        if onClick then btn:SetScript("OnClick", onClick) end
+        return btn
+    end
     local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(width or 60, height or 22)
     btn.label = W.Text(btn, 11, Theme.text, "CENTER")
@@ -377,6 +414,9 @@ function W.IconButton(parent, name, btnSize, iconSize, onClick)
 end
 
 function W.CloseButton(parent, size, onClick)
+    if Theme.daylight and Theme.daylight.Close then
+        return Theme.daylight.Close(parent, onClick, size)
+    end
     return W.IconButton(parent, "close", size, 10, onClick)
 end
 

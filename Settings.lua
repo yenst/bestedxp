@@ -577,7 +577,8 @@ local function buildWindow()
     sub:SetWordWrap(true)
     sub:SetPoint("TOPLEFT", win, "TOPLEFT", PAD, -34)
     sub:SetPoint("RIGHT", win, "RIGHT", -PAD, 0)
-    sub:SetText(Theme.ellesmere
+    sub:SetText(Theme.daylight and "Use /dui unlock or /bxp move to reposition the guide and its controls."
+        or Theme.ellesmere
         and "Use Move Mode (/bxp move) or EllesmereUI Unlock Mode to reposition all elements."
         or "Use Move Mode (/bxp move) to reposition all elements.")
 
@@ -623,7 +624,8 @@ function SettingsUI.RegisterNative()
     desc:SetWordWrap(true)
     desc:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -40)
     desc:SetPoint("RIGHT", panel, "RIGHT", -PAD, 0)
-    desc:SetText(Theme.ellesmere
+    desc:SetText(Theme.daylight and "Use /dui unlock to position the guide and quest tracker. Pick a guide with /bxp guides."
+        or Theme.ellesmere
         and "Ultra-lightweight EllesmereUI frontend & runtime module killer for RestedXP Guides. Use Move Mode (/bxp move) or EllesmereUI Unlock Mode to reposition elements."
         or "Ultra-lightweight frontend & runtime module killer for RestedXP Guides. Use Move Mode (/bxp move) to reposition all elements.")
 

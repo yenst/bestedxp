@@ -608,10 +608,11 @@ function Items.Init()
     frame:SetSize(sz + BAR_PAD * 2, sz + BAR_PAD * 2)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", function()
-        if ns.db and ns.db.locked then return end
+        if (ns.db and ns.db.locked) or (InCombatLockdown and InCombatLockdown()) then return end
         frame:StartMoving()
     end)
     frame:SetScript("OnDragStop", function()
+        if InCombatLockdown and InCombatLockdown() then return end
         frame:StopMovingOrSizing()
         local point, _, relPoint, x, y = frame:GetPoint(1)
         if point then
@@ -630,6 +631,7 @@ function Items.Init()
 
     applyPosition()
     Items.ApplyBackgroundAlpha()
+    Theme.OnChange(Items.ApplyBackgroundAlpha)
     registerWithEllesmere()
     registerWithMover()
     Items.Refresh()

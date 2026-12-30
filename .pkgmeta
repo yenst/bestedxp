@@ -27,6 +27,7 @@ required-dependencies:
   - restedxp-guide
 
 optional-dependencies:
+  - daylightui
   - ellesmereui
 
 enable-nolib-creation: no

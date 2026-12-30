@@ -7,17 +7,18 @@ ns.Minimap = Minimap
 -- packager, or provided by RXPGuides / another addon). Without them
 -- there's no button; typing /bxp still shows/hides BestedXP.
 function Minimap.Init()
-    if ns.minimapIcon then
+    if ns.launcher then
         return
     end
     local LibStub = _G.LibStub
     local ldb = LibStub and LibStub("LibDataBroker-1.1", true)
     local icon = LibStub and LibStub("LibDBIcon-1.0", true)
-    if not (ldb and icon) then
+    if not ldb then
         return
     end
     local launcher = ldb:NewDataObject("BestedXP", {
         type = "launcher",
+        label = ns.TITLE,
         text = ns.TITLE,
         icon = ns.ICON,
         OnClick = function(_, button)
@@ -48,6 +49,9 @@ function Minimap.Init()
             tooltip:AddLine("Right-click for Settings", 0.55, 0.55, 0.55)
         end,
     })
+    -- The Daylight data bar can use this launcher even without LibDBIcon.
+    ns.launcher = launcher
+    if not icon then return end
     ns.db.minimap = ns.db.minimap or { hide = false }
     icon:Register("BestedXP", launcher, ns.db.minimap)
     ns.minimapIcon = icon
