@@ -49,7 +49,7 @@ Want to check the numbers on your own PC? Type **`/bxp bench`** in-game anytime.
   - Supports keybindings! Bind **Use Active Quest Item 1** or **Skip Current Step** under **Options → Keybindings → AddOns → BestedXP**.
 - **Minimal Waypoint Arrow:**
   - Smooth directional arrow with step label and yard distance.
-  - Turns **green** when you're pointed straight at your destination (or right next to it) and **red** if you're running the wrong way.
+  - Under **Widgets → Arrow Style**, choose **Dynamic** for direction and distance colors, **Fixed color** for your UI accent or **RestedXP** for the original arrow and labels. All three keep BestedXP's 25 Hz update limit.
   - **Right-click the arrow** to skip a stuck waypoint right away.
   - Automatically goes completely idle in dungeons or when there's no waypoint.
 - **Built for EllesmereUI (and great standalone):**

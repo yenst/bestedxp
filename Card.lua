@@ -1574,7 +1574,7 @@ local function ensureSidePanel()
         return sideFrame
     end
     sideFrame = W.Panel(UIParent, Theme.bg, Theme.border)
-    sideFrame:SetFrameStrata("MEDIUM")
+    sideFrame:SetFrameStrata(W.HUD_STRATA)
     sideFrame:SetClampedToScreen(true)
     sideFrame:SetMovable(true)
     sideFrame:EnableMouse(true)
@@ -3051,7 +3051,7 @@ function Card.Init()
     end
 
     frame = W.Panel(UIParent, Theme.bg, Theme.border)
-    frame:SetFrameStrata("MEDIUM")
+    frame:SetFrameStrata(W.HUD_STRATA)
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
     frame:EnableMouse(true)

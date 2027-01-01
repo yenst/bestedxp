@@ -17,6 +17,7 @@ local Killer = {
     killedModules = {},
     killedCount = 0,
     uiSuppressed = false,
+    arrowNeedsPosition = false,
 }
 ns.Killer = Killer
 
@@ -531,7 +532,14 @@ local function runHeadlessBody(rxp)
         if type(rxp.UpdateGotoSteps) == "function" then
             local aw = rxp.activeWaypoints
             if (type(aw) == "table" and #aw > 0) or (UnitIsGhost and UnitIsGhost("player")) then
+                -- RXP can change continents without calling UpdateArrowData.
+                -- Also retry a waypoint that temporarily lost player coordinates.
+                local af = rxp.arrowFrame
+                local wasWrong = af and af.wrongContinent
                 rxp.UpdateGotoSteps()
+                if Killer.arrowNeedsPosition or (af and af.wrongContinent ~= wasWrong) then
+                    Killer.RequestRefresh(false, false, true)
+                end
             end
         end
     elseif headlessTickCount % 3 == 0 then

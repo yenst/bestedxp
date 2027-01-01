@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 ns.ADDON = ADDON
 ns.TITLE = "BestedXP"
-ns.VERSION = "0.3.8"
+ns.VERSION = "0.3.9"
 ns.ICON = "Interface\\AddOns\\BestedXP\\Media\\icon"
 
 ns.CARD_MIN_WIDTH = 220
@@ -48,6 +48,7 @@ ns.DEFAULTS = {
     targetsWidth = 192,
     showZoneRares = false,
     showArrow = true,
+    arrowStyle = "dynamic",
     showPartySteps = true,
     partyMode = "minimal",
     rememberPartyPins = false,
@@ -199,6 +200,9 @@ function ns.ApplyDefaults(dst, defaults)
     dst.bgAlpha = clamp(tonumber(dst.bgAlpha) or 0.96, 0, 1)
     dst.itemSize = clamp(tonumber(dst.itemSize) or ns.ITEM_DEFAULT_SIZE, ns.ITEM_MIN_SIZE, ns.ITEM_MAX_SIZE)
     dst.arrowScale = clamp(tonumber(dst.arrowScale) or ns.ARROW_DEFAULT_SCALE, ns.ARROW_MIN_SCALE, ns.ARROW_MAX_SCALE)
+    if dst.arrowStyle ~= "fixed" and dst.arrowStyle ~= "rxp" then
+        dst.arrowStyle = "dynamic"
+    end
     dst.upcomingCount = clamp(math.floor(tonumber(dst.upcomingCount) or 6), 0, 20)
     return dst
 end

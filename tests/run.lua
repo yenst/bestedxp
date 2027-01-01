@@ -17,6 +17,11 @@ check(db.width == ns.CARD_MAX_WIDTH, "width clamped to max")
 check(db.maxHeight == ns.CARD_MIN_HEIGHT, "maxHeight clamped to min")
 check(db.itemSize == ns.ITEM_MIN_SIZE, "itemSize clamped to min")
 check(db.arrowScale == ns.ARROW_MAX_SCALE, "arrowScale clamped to max")
+check(db.arrowStyle == "dynamic" and ns.ApplyDefaults({ arrowStyle = "unexpected" }).arrowStyle == "dynamic",
+    "existing profiles and unknown styles use the original dynamic arrow")
+for _, style in ipairs({ "fixed", "rxp" }) do
+    check(ns.ApplyDefaults({ arrowStyle = style }).arrowStyle == style, style .. " arrow survives reload")
+end
 check(db.killModules.targeting == true, "default nested killModules preserved")
 check(db.killModules.tips == false, "user nested killModules override preserved")
 check(db.killModules.width == nil and db.killModules.maxHeight == nil, "ApplyDefaults does not pollute killModules with top-level clamps")

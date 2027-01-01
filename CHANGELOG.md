@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.9
+
+- The World Refresh countdown and its minimize button now appear above the guide, party pop-out, quest items, Active Targets and waypoint arrow.
+- Open `/bxp settings` → **Widgets → Arrow Style** to choose **Dynamic** (the default), **Fixed color** for your UI accent or **RestedXP** for the original arrow and labels. All three keep your position, scale and right-click skip, update at most 25 times per second while navigating and stop updating when idle.
+- The Dynamic arrow now changes color when you cross the 20-yard threshold without turning.
+- Clearing a route removes stale arrows. The arrow resumes after zoning and updates its label when switching between your corpse and a Spirit Healer.
+
 ## v0.3.8
 
 - Use `/dui unlock` to position the guide, party panel, quest items, Active Targets and waypoint arrow. BestedXP follows your DaylightUI theme and offers a data text launcher.

@@ -58,8 +58,8 @@ local function makeFontString()
     function fs:GetStringHeight() return 14 end
     function fs:GetStringWidth() return #self._text * 6 end
     function fs:SetWidth(w) self._w = w end
-    function fs:ClearAllPoints() end
-    function fs:SetPoint(...) end
+    function fs:ClearAllPoints() self._point = nil end
+    function fs:SetPoint(...) self._point = { ... } end
     function fs:Show() self._shown = true end
     function fs:Hide() self._shown = false end
     function fs:SetShown(v) self._shown = v == true end
@@ -84,6 +84,7 @@ local function makeFrame(ftype, name, parent, template)
         _attrs = {},
         _points = {},
         _children = {},
+        _regions = {},
     }
     if parent and type(parent._children) == "table" then
         parent._children[#parent._children + 1] = f
@@ -91,9 +92,14 @@ local function makeFrame(ftype, name, parent, template)
     if name then
         _G[name] = f
     end
-    function f:CreateTexture() return makeTexture() end
+    local function addRegion(region)
+        f._regions[#f._regions + 1] = region
+        return region
+    end
+    function f:CreateTexture() return addRegion(makeTexture()) end
     function f:CreateMaskTexture() return makeTexture() end
-    function f:CreateFontString() return makeFontString() end
+    function f:CreateFontString() return addRegion(makeFontString()) end
+    function f:GetRegions() return unpack(self._regions) end
     function f:IsMouseOver() return self._mouseOver == true end
     function f:SetSize(w, h) self._w, self._h = w, h end
     function f:SetWidth(w) self._w = w end
@@ -109,6 +115,7 @@ local function makeFrame(ftype, name, parent, template)
     function f:SetAlpha(a) self._alpha = a end
     function f:GetAlpha() return self._alpha end
     function f:SetFrameStrata(s) self._strata = s end
+    function f:GetFrameStrata() return self._strata or (self._parent and self._parent:GetFrameStrata()) or "MEDIUM" end
     function f:SetFrameLevel(l) self._level = l end
     function f:GetFrameLevel() return self._level or 1 end
     function f:SetToplevel(v) self._toplevel = v end
@@ -528,10 +535,10 @@ mockRXP = {
 local playerX, playerY = 0, 0
 local mockHBD = {
     GetPlayerWorldPosition = function() return playerX, playerY, 0 end,
-    GetWorldVector = function(_, _, _, wx, wy)
-        local dx, dy = wx - playerX, wy - playerY
+    GetWorldVector = function(_, _, x, y, wx, wy)
+        local dx, dy = wx - x, wy - y
         local dist = math.sqrt(dx * dx + dy * dy)
-        local angle = math.atan2(dy, dx)
+        local angle = math.atan2(dx, dy) % (2 * math.pi)
         return angle, dist
     end,
 }
@@ -744,13 +751,18 @@ check(renderCount == 0, "burst updates deferred until timer flush")
 flushTimers()
 check(renderCount == 1, "10 burst UpdateText calls coalesced into exactly 1 UI render")
 
--- 3. Verify EllesmereUI Unlock Mode registration for all 4 elements ---------
+-- 3. Verify EllesmereUI Unlock Mode registration and persistent frame layers
 check(unlockElements["BestedXP_Card"] ~= nil, "Card registered with EllesmereUI Unlock Mode")
 check(unlockElements["BestedXP_PartySide"] ~= nil, "Party Pop-Out registered with EllesmereUI Unlock Mode")
 check(unlockElements["BestedXP_Items"] ~= nil, "Quest Items registered with EllesmereUI Unlock Mode")
 check(unlockElements["BestedXP_Arrow"] ~= nil, "Arrow registered with EllesmereUI Unlock Mode")
 check(unlockListeners["BestedXP_Card"] ~= nil and unlockListeners["BestedXP_PartySide"] ~= nil and unlockListeners["BestedXP_Items"] ~= nil and unlockListeners["BestedXP_Arrow"] ~= nil,
     "All 4 elements registered distinct Unlock Mode listeners without key collision")
+for _, widget in ipairs({ "Card", "PartySide", "Items", "Targets", "Arrow" }) do
+    local root = unlockElements["BestedXP_" .. widget].getFrame()
+    check(root:GetFrameStrata() == "BACKGROUND" and (not root.bgFrame or root.bgFrame:GetFrameStrata() == "BACKGROUND"),
+        widget .. " stays below the LOW World Refresh notice and minimize button")
+end
 
 unlockElements["BestedXP_Card"].setWidth("BestedXP_Card", 360)
 unlockElements["BestedXP_Card"].setHeight("BestedXP_Card", 420)
@@ -1005,10 +1017,163 @@ check(ns.Card.IsSidePanelShown() == false, "Exiting unlock mode re-hides empty P
 local arrowFrame = ns.Arrow.GetFrame()
 check(arrowFrame:IsShown() == true and ns.Arrow.IsTicking() == true, "Arrow active and ticking with waypoint")
 
--- Throttled tick: tiny dt (< 0.04) should skip work cleanly
-local onUpdate = arrowFrame:GetScript("OnUpdate")
-onUpdate(arrowFrame, 0.01)
-onUpdate(arrowFrame, 0.05)
+do
+    local icon, title, distance = arrowFrame:GetRegions()
+    local waypoint = rxpArrow.element
+    local function tick(dt)
+        arrowFrame:GetScript("OnUpdate")(arrowFrame, dt or ns.ARROW_TICK_INTERVAL)
+    end
+    local function tinted(c)
+        return icon._vc[1] == c[1] and icon._vc[2] == c[2] and icon._vc[3] == c[3] and icon._vc[4] == 1
+    end
+    local function choose(label, style)
+        local buttons = {}
+        for _, f in ipairs(allFrames) do
+            if f._skinButton and f.label and f.label:GetText() == label then buttons[#buttons + 1] = f end
+        end
+        check(#buttons == 2, label .. " is available in both settings panels")
+        buttons[1]:GetScript("OnClick")(buttons[1])
+        check(BestedXPDB.arrowStyle == style and buttons[1]._selected and buttons[2]._selected,
+            label .. " updates both panels and the saved style")
+    end
+    ns.Settings.Open()
+    ns.Settings.Toggle()
+    local initialTexture = icon:GetTexture()
+    local rotations, formats, labels = icon._rotCalls, distance._fmtCalls, title._setTextCalls
+    playerX, playerY = waypoint.wx, waypoint.wy + 40
+    tick(0.01)
+    check(icon._rotCalls == rotations and distance._fmtCalls == formats, "Arrow skips work before 40 ms")
+    tick(0.03)
+    check(icon._rotCalls == rotations + 1 and distance:GetText() == "40 yd" and tinted(ns.Theme.warn),
+        "Dynamic arrow updates at 25 Hz and warns when facing away")
+    playerY = waypoint.wy + 20.25
+    tick()
+    formats = distance._fmtCalls
+    playerY = waypoint.wy + 19.75
+    tick()
+    check(tinted(ns.Theme.done) and icon._rotCalls == rotations + 1 and distance._fmtCalls == formats,
+        "Crossing 20 yards changes tint even when rotation and rounded yards are unchanged")
+    check(title._setTextCalls == labels, "Moving leaves the waypoint label cached")
+
+    choose("Fixed color", "fixed")
+    check(tinted(ns.Theme.accent) and icon:GetWidth() == 34 and icon:GetTexture() == initialTexture,
+        "Fixed color immediately restores the BestedXP accent without changing the icon")
+    local fixedTint = icon._vc
+    playerY = waypoint.wy - 42.75
+    tick()
+    playerY = waypoint.wy + 42.75
+    tick()
+    check(icon._vc == fixedTint and distance:GetText() == "43 yd" and title._setTextCalls == labels,
+        "Fixed color keeps rotating and counting down without tint or label writes")
+    choose("Dynamic", "dynamic")
+    check(tinted(ns.Theme.warn), "Switching back to dynamic recomputes the tint without turning")
+    looksChangedCb()
+    check(tinted(ns.Theme.warn), "Live skin changes preserve the current directional state")
+
+    rxpArrow.texture:SetTexture("StockGreenArrow")
+    mockRXP.settings = { profile = { arrowText = 12 } }
+    mockRXP.font = "StockFont"
+    mockRXP.activeTheme = { textColor = { 0.8, 0.9, 0.7 } }
+    mockRXP.guideTextColors = { RXP_FRIENDLY_ = "FF123456" }
+    choose("RestedXP", "rxp")
+    local white = { 1, 1, 1 }
+    check(icon:GetTexture() == "StockGreenArrow" and icon:GetWidth() == 32 and tinted(white),
+        "Stock style uses the unmodified RestedXP texture at its default size")
+    check(title._font == "StockFont" and title._size == 12 and distance._size == 12 and distance._flags == "OUTLINE"
+        and distance._color[2] == 0.9 and title._point[5] == -5 and title._w == 0 and distance:GetText() == "(42yd)",
+        "RestedXP font, label spacing and floored yard format apply while stationary")
+    check(title:GetText() == "Go to |cFF123456Willem|r" and waypoint.title == "Go to |cRXP_FRIENDLY_Willem|r",
+        "Stock token colors do not mutate the source waypoint")
+    looksChangedCb()
+    check(tinted(white) and title._font == "StockFont", "Skin changes leave the stock look intact")
+    local stockTint = icon._vc
+    formats, labels = distance._fmtCalls, title._setTextCalls
+    playerY = waypoint.wy - 42.25
+    tick()
+    check(icon._vc == stockTint and icon._rot == 0 and distance._fmtCalls == formats,
+        "Stock arrow rotates without recoloring or reformatting unchanged yards")
+    playerY = waypoint.wy - 11.25
+    tick()
+    check(distance:GetText() == "(11yd)" and title._setTextCalls == labels and icon._vc == stockTint,
+        "Stock movement updates only the integer distance")
+
+    mockRXP.settings.profile.enableV2Interface = true
+    mockRXP.v2.GetTheme = function() return { navigationArrow = "StockV2Arrow" } end
+    mockRXP.SetupArrow()
+    mockRXP.UpdateArrowData()
+    flushTimers()
+    check(icon:GetTexture() == "StockV2Arrow" and not mockRXP.v2:IsEnabled() and not rxpArrow:GetScript("OnUpdate")
+        and not rxpArrow.texture:IsShown() and ns.Arrow.IsTicking(),
+        "V2 theme works without restarting either suppressed RXP renderer")
+
+    rxpArrow.element = { wx = waypoint.wx, wy = waypoint.wy }
+    tick()
+    check(title:GetText() == "" and distance._point[2] == icon, "Untitled RXP waypoints show only the distance")
+    rxpArrow.element = nil
+    unlockListeners.BestedXP_Arrow(true)
+    check(not ns.Arrow.IsTicking() and distance:GetText() == "(42yd)" and tinted(white), "Stock mover preview is static")
+    rxpArrow.element = waypoint
+    unlockListeners.BestedXP_Arrow(false)
+    check(distance:GetText() == "(11yd)" and title:GetText() == "Go to |cFF123456Willem|r", "Preview restores real labels")
+
+    rxpArrow.wrongContinent = true
+    tick()
+    check(not ns.Arrow.IsTicking() and title:GetText() == "" and distance:GetText() == "~" and tinted(white),
+        "A cross-zone transition between refreshes detaches the stock arrow")
+    choose("Fixed color", "fixed")
+    check(tinted(ns.Theme.accent) and title:GetText() == "Different Zone" and not ns.Arrow.IsTicking(),
+        "Fixed cross-zone indicator keeps its accent and stays idle")
+    local originalGoto = mockRXP.UpdateGotoSteps
+    mockRXP.UpdateGotoSteps = function() rxpArrow.wrongContinent = false end
+    newTickers[1].fn()
+    newTickers[1].fn()
+    flushTimers()
+    mockRXP.UpdateGotoSteps = originalGoto
+    check(ns.Arrow.IsTicking() and distance:GetText() == "11 yd" and title:GetText() == "Go to |cFF3EE07AWillem|r",
+        "Returning via UpdateGotoSteps alone wakes the arrow and restores BestedXP labels")
+    choose("Dynamic", "dynamic")
+    check(tinted(ns.Theme.done) and title._font == ns.Theme.font and title._w == 200 and distance._size == 10,
+        "Aligned dynamic arrow and theme fonts restored")
+    UIParent:Hide()
+    arrowFrame:GetScript("OnHide")(arrowFrame)
+    check(not ns.Arrow.IsTicking(), "Hiding the UI detaches the arrow")
+    UIParent:Show()
+    arrowFrame:GetScript("OnShow")(arrowFrame)
+    check(ns.Arrow.IsTicking(), "Showing the UI resumes a live arrow")
+    local facing = _G.GetPlayerFacing
+    _G.GetPlayerFacing = function() return nil end
+    tick()
+    check(not arrowFrame:IsShown() and not ns.Arrow.IsTicking(), "Unavailable player facing hides and detaches the arrow")
+    _G.GetPlayerFacing = facing
+    newTickers[1].fn()
+    newTickers[1].fn()
+    flushTimers()
+    check(ns.Arrow.IsTicking() and arrowFrame:IsShown() and #newTickers == 1,
+        "The existing waypoint check recovers from missing position data without another timer")
+    local active, ghost = mockRXP.activeWaypoints, _G.UnitIsGhost
+    mockRXP.activeWaypoints = {}
+    rxpArrow:Hide()
+    mockRXP.UpdateArrowData()
+    flushTimers()
+    check(not ns.Arrow.IsTicking() and not arrowFrame:IsShown(), "A cleared map cannot retain a stale arrow element")
+    _G.UnitIsGhost = function() return true end
+    rxpArrow.element = { wx = waypoint.wx, wy = waypoint.wy, title = "Corpse" }
+    mockRXP.UpdateArrowData()
+    flushTimers()
+    check(ns.Arrow.IsTicking() and title:GetText() == "Corpse", "Ghost navigation can run without a guide waypoint list")
+    rxpArrow.element.title = "Spirit Healer"
+    formats = distance._fmtCalls
+    mockRXP.UpdateArrowData()
+    flushTimers()
+    check(title:GetText() == "Spirit Healer" and distance._fmtCalls == formats,
+        "Reusing the ghost waypoint updates its title without reformatting the distance")
+    rxpArrow.element = waypoint
+    mockRXP.activeWaypoints, _G.UnitIsGhost = active, ghost
+    rxpArrow:Show()
+    rxpArrow.texture:SetTexture(nil)
+    mockRXP.settings, mockRXP.activeTheme, mockRXP.font, mockRXP.guideTextColors, mockRXP.v2.GetTheme = nil, nil, nil, nil, nil
+    playerX, playerY = 0, 0
+end
 
 -- Wrong continent shows static indicator with OnUpdate detached (0 CPU)
 rxpArrow.wrongContinent = true
@@ -1601,7 +1766,8 @@ ns.Settings.Open()
 local settingsLvl = _G.BestedXPSettings:GetFrameLevel()
 check(BestedXPSettings.bgFrame._skinShell and BestedXPSettings.close._skinClose,
     "EUI skins window backdrops and close buttons")
-check(_G.BestedXPSettings._toplevel == true and _G.BestedXPSettings.bgFrame:GetFrameLevel() == settingsLvl,
+check(_G.BestedXPSettings._toplevel == true and _G.BestedXPSettings:GetFrameStrata() == "DIALOG"
+    and _G.BestedXPSettings.bgFrame:GetFrameLevel() == settingsLvl,
     "BestedXPSettings is toplevel with synced bgFrame level")
 _G.BestedXPGuidePicker:Hide()
 ns.Card.ToggleGuidePicker()

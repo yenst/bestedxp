@@ -411,6 +411,7 @@ function Targets.Init()
     stepButton = CreateFrame("Button", "BestedXPStepTarget", UIParent, "SecureActionButtonTemplate")
     stepButton:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
     frame = W.Panel(UIParent, Theme.bg, Theme.border)
+    frame:SetFrameStrata(W.HUD_STRATA)
     frame:SetScript("OnEvent", function(_, event, unit)
         if event == "PLAYER_TARGET_CHANGED" then
             inspectUnit("target")

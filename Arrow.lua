@@ -1,12 +1,12 @@
 local _, ns = ...
 
--- Ultra-lightweight EUI-styled Waypoint Arrow.
+-- One waypoint renderer for every arrow style.
 -- Performance design:
 --   * OnUpdate is COMPLETELY DETACHED (nil) when idle/hidden/in instances.
 --   * Throttled to 25 Hz (ns.ARROW_TICK_INTERVAL) when active.
 --   * Step label is resolved and cached ONCE per waypoint element (zero regex
 --     or string concatenation per yard moved).
---   * Distance uses SetFormattedText("%d yd", dist) only when integer yards
+--   * Distance uses SetFormattedText only when integer yards
 --     change (zero Lua string allocation per frame).
 --   * Rotation only updates when delta > 0.035 rad (~2 deg).
 --   * Full EllesmereUI Unlock Mode positioning (BestedXP_Arrow).
@@ -22,6 +22,7 @@ local floor = math.floor
 local AngleDelta = ns.AngleDelta
 local ARROW_TEXTURE = "Interface\\AddOns\\RXPGuides\\Textures\\rxp_navigation_arrow-1"
 local FALLBACK_TEXTURE = "Interface\\Minimap\\MinimapArrow"
+local WHITE = { 1, 1, 1, 1 }
 local ANGLE_EPSILON = 0.035 -- ~2 degrees
 local BASE_WIDTH = 140
 local BASE_HEIGHT = 68
@@ -32,11 +33,8 @@ local euiUnlockActive = false
 local moveUnlockActive = false
 local unlockActive = false
 local elapsedAccum = 0
-local lastElement = nil
-local lastAngle = -999
-local lastDist = -999
-local lastWrongContinent = false
-local lastTintState = nil -- "done" | "accent" | "warn"
+local lastElement, lastTitle, lastAngle, lastDist, lastNear, lastTint
+local style, lastTheme, lastTexture, lastTextSize, lastFont
 
 local function getHBD()
     if hbd then
@@ -77,131 +75,189 @@ local function applyPosition()
     end
 end
 
-local function resolveWaypointLabel(element, rxp)
-    if not element then
-        return ""
-    end
-    local replaceNpc = rxp and rxp.ReplaceNpcIds
-    if type(element.title) == "string" and element.title ~= "" then
-        return ns.FormatRXPText(element.title, replaceNpc)
-    end
+local function resolveWaypointLabel(element, rxp, label)
     local step = element.step
-    if step then
-        if type(step.arrowtext) == "string" and step.arrowtext ~= "" then
-            return ns.FormatRXPText(step.arrowtext, replaceNpc)
-        end
-        if type(step.title) == "string" and step.title ~= "" then
-            return ns.FormatRXPText(step.title, replaceNpc)
-        end
-        if step.index then
-            return "Step " .. tostring(step.index)
+    if step and (not label or label == "") then
+        label = ns.SafeString(step.arrowtext)
+        if not label or label == "" then label = ns.SafeString(step.title) end
+        if (not label or label == "") and step.index then
+            local translate = style == "rxp" and rxp.locale and rxp.locale.Get
+            return (translate and translate("Step ") or "Step ") .. tostring(step.index)
         end
     end
-    return "Waypoint"
+    if not label or label == "" then return style == "rxp" and "" or "Waypoint" end
+    -- Resolve the stock palette before BestedXP's cached text cleanup. Never
+    -- rewrite the source element, which is also used by the card and map.
+    if style == "rxp" and rxp.guideTextColors and label:find("RXP_", 1, true) then
+        label = label:gsub("RXP_[A-Z]+_", rxp.guideTextColors)
+    end
+    return ns.FormatRXPText(label, rxp.ReplaceNpcIds)
 end
 
-local function applyArrowTint(state)
-    if state == lastTintState then
-        return
+local function setLabel(label)
+    titleText:SetText(label)
+    distText:ClearAllPoints()
+    if label == "" then
+        distText:SetPoint("TOP", arrowTex, "BOTTOM", 0, -5)
+    else
+        distText:SetPoint("TOP", titleText, "BOTTOM", 0, style == "rxp" and 0 or -1)
     end
-    lastTintState = state
-    local c = state == "done" and Theme.done
-        or (state == "warn" and Theme.warn)
-        or Theme.accent
+end
+
+local function updateWaypointLabel(rxp, element)
+    -- RXP reuses one element for the corpse and Spirit Healer. Check its
+    -- title on refresh, never on every movement tick.
+    local title = ns.SafeString(element.title)
+    if element == lastElement and title == lastTitle then return end
+    lastTitle = title
+    setLabel(resolveWaypointLabel(element, rxp, title))
+end
+
+local function applyArrowTint(color)
+    local c = style == "rxp" and WHITE or (style == "fixed" and Theme.accent) or color
+    if c == lastTint then return end
+    lastTint = c
     arrowTex:SetVertexColor(c[1], c[2], c[3], 1)
 end
 
-local function stopTicking()
-    if frame and frame.SetScript then
-        frame:SetScript("OnUpdate", nil)
+local function rxpTexture(rxp, profile)
+    -- Killer suppresses v2:IsEnabled(), so use the player's actual preference.
+    if profile and profile.enableV2Interface and rxp.v2 and rxp.v2.GetTheme then
+        local ok, theme = pcall(rxp.v2.GetTheme, rxp.v2)
+        if ok and theme and theme.navigationArrow then return theme.navigationArrow end
     end
-    elapsedAccum = 0
+    local texture = rxp.arrowFrame and rxp.arrowFrame.texture
+    return (texture and texture.GetTexture and texture:GetTexture())
+        or (rxp.GetV1Texture and rxp.GetV1Texture("rxp_navigation_arrow-1"))
+end
+
+-- Only inspect RXP styling on refresh. Its original frame remains suppressed.
+local function syncStyle(rxp)
+    local nextStyle = ns.db and ns.db.arrowStyle or "dynamic"
+    local stock = nextStyle == "rxp"
+    local theme = stock and rxp and rxp.activeTheme
+    local profile = stock and rxp and rxp.settings and rxp.settings.profile
+    local font = stock and ((rxp and rxp.font) or (theme and theme.font) or STANDARD_TEXT_FONT) or Theme.font
+    local size = stock and ns.Clamp(tonumber(profile and profile.arrowText) or 9, 5, 20)
+    local texture = stock and rxp and rxpTexture(rxp, profile) or ARROW_TEXTURE
+    if style == nextStyle and theme == lastTheme and texture == lastTexture
+        and size == lastTextSize and font == lastFont then
+        return false
+    end
+
+    if stock ~= (style == "rxp") or theme ~= lastTheme then lastElement = nil end
+    style, lastTheme, lastTexture, lastTextSize, lastFont = nextStyle, theme, texture, size, font
+    lastTint = nil
+
+    local iconSize = stock and 32 or 34
+    arrowTex:SetSize(iconSize, iconSize)
+    arrowTex:SetTexture(texture)
+    if not arrowTex:GetTexture() then arrowTex:SetTexture(ARROW_TEXTURE) end
+    if not arrowTex:GetTexture() then arrowTex:SetTexture(FALLBACK_TEXTURE) end
+    if style ~= "dynamic" then applyArrowTint(Theme.accent) end
+    titleText:ClearAllPoints()
+    titleText:SetPoint("TOP", arrowTex, "BOTTOM", 0, stock and -5 or -2)
+    titleText:SetWidth(stock and 0 or BASE_WIDTH + 60)
+    if stock then
+        local color = theme and theme.textColor or WHITE
+        color = color.common or color
+        titleText:SetFont(font, size, "OUTLINE")
+        distText:SetFont(font, size, "OUTLINE")
+        titleText:SetTextColor(unpack(color))
+        distText:SetTextColor(unpack(color))
+    else
+        W.SetFont(titleText, 11, "OUTLINE")
+        W.SetFont(distText, 10, "OUTLINE")
+        titleText:SetTextColor(unpack(Theme.text))
+        distText:SetTextColor(unpack(Theme.muted))
+    end
+    return true
+end
+
+local function activeWaypoint(rxp)
+    local af = rxp and rxp.arrowFrame
+    local element = af and af.element
+    if not (element and element.wx and element.wy) then return end
+    -- RXP can hide its frame after clearing the map but leave element set.
+    -- Corpse and spirit healer waypoints are independent of the guide list.
+    local waypoints = rxp.activeWaypoints
+    if waypoints and not waypoints[1] and af.IsShown and not af:IsShown()
+        and not (UnitIsGhost and UnitIsGhost("player")) then return end
+    if af.wrongContinent then return nil, true end
+    if not rxp.hideArrow then return element end
+end
+
+local function drawWaypoint(rxp, element)
+    local lib = getHBD()
+    local angle, dist
+    if lib then
+        local x, y, instance = lib:GetPlayerWorldPosition()
+        angle, dist = lib:GetWorldVector(instance, x, y, element.wx, element.wy)
+    end
+    local facing = _G.GetPlayerFacing and _G.GetPlayerFacing()
+
+    if not (angle and dist and facing) then
+        -- During zoning, wait for the next existing RXP waypoint check.
+        Killer.arrowNeedsPosition = true
+        frame:Hide()
+        return false
+    end
+    if element ~= lastElement then
+        updateWaypointLabel(rxp, element)
+        lastElement = element
+        lastDist, lastAngle = nil, nil
+    end
+
+    local orientation = angle - facing
+    local rotated = not lastAngle or AngleDelta(orientation, lastAngle) > ANGLE_EPSILON
+    if rotated then
+        lastAngle = orientation
+        arrowTex:SetRotation(orientation)
+    end
+    -- Walking straight can cross the proximity threshold without a rotation.
+    local near = dist < 20
+    if style == "dynamic" and (rotated or near ~= lastNear or not lastTint) then
+        lastNear = near
+        local delta = AngleDelta(orientation, 0)
+        applyArrowTint((near or delta < 0.25) and Theme.done
+            or (delta > 2.35 and Theme.warn) or Theme.accent)
+    end
+
+    local yards = style == "rxp" and floor(dist) or floor(dist + 0.5)
+    if yards ~= lastDist then
+        lastDist = yards
+        distText:SetFormattedText(style == "rxp" and "(%dyd)" or "%d yd", yards)
+    end
+    return true
 end
 
 local function onTick(_, dt)
     elapsedAccum = elapsedAccum + (dt or 0)
-    if elapsedAccum < ns.ARROW_TICK_INTERVAL then
-        return
-    end
+    if elapsedAccum < ns.ARROW_TICK_INTERVAL then return end
     elapsedAccum = 0
 
     local rxp = Killer.GetRXP()
-    local af = rxp and rxp.arrowFrame
-    if not (rxp and af) or rxp.hideArrow then
-        if not unlockActive then
-            stopTicking()
-            frame:Hide()
-        end
-        return
+    local element = activeWaypoint(rxp)
+    if element then
+        drawWaypoint(rxp, element)
+    else
+        -- RXP can invalidate a target between coalesced refreshes.
+        Arrow.Refresh()
     end
+end
 
-    if af.wrongContinent then
-        if not lastWrongContinent then
-            lastWrongContinent = true
-            lastAngle = 0
-            lastDist = -1
-            arrowTex:SetRotation(0)
-            arrowTex:SetVertexColor(Theme.warn[1], Theme.warn[2], Theme.warn[3], 1)
-            lastTintState = "warn"
-            titleText:SetText("Different Zone")
-            distText:SetText("~")
-        end
-        return
+-- A hidden UIParent also pauses the arrow. OnShow resumes live waypoints
+-- without attaching a handler to the static cross-zone or mover displays.
+local function syncTicking()
+    local handler = lastElement and frame:IsVisible() and onTick or nil
+    if frame:GetScript("OnUpdate") ~= handler then
+        elapsedAccum = 0
+        frame:SetScript("OnUpdate", handler)
     end
-    lastWrongContinent = false
+end
 
-    local element = af.element
-    if not element or not element.wx or not element.wy then
-        if not unlockActive then
-            stopTicking()
-            frame:Hide()
-        end
-        return
-    end
-
-    if element ~= lastElement then
-        lastElement = element
-        lastDist = -999
-        lastAngle = -999
-        titleText:SetText(resolveWaypointLabel(element, rxp))
-    end
-
-    local lib = getHBD()
-    if not lib then
-        return
-    end
-    local x, y, instance = lib:GetPlayerWorldPosition()
-    local angle, dist = lib:GetWorldVector(instance, x, y, element.wx, element.wy)
-    local facing = _G.GetPlayerFacing and _G.GetPlayerFacing()
-
-    if not (angle and dist and facing) then
-        if frame:GetAlpha() ~= 0 and not unlockActive then
-            frame:SetAlpha(0)
-        end
-        return
-    end
-    if frame:GetAlpha() ~= 1 then
-        frame:SetAlpha(1)
-    end
-
-    local orientation = angle - facing
-    if AngleDelta(orientation, lastAngle) > ANGLE_EPSILON then
-        lastAngle = orientation
-        arrowTex:SetRotation(orientation)
-        -- Green when aligned (~14 deg) or very close (<20 yd); soft red when
-        -- walking the wrong way (>135 deg off); EllesmereUI accent otherwise.
-        local delta = AngleDelta(orientation, 0)
-        local tint = (delta < 0.25 or dist < 20) and "done"
-            or (delta > 2.35 and "warn")
-            or "accent"
-        applyArrowTint(tint)
-    end
-
-    local yards = floor(dist + 0.5)
-    if yards ~= lastDist then
-        lastDist = yards
-        distText:SetFormattedText("%d yd", yards)
-    end
+local function showArrow()
+    if frame:IsShown() then syncTicking() else frame:Show() end
 end
 
 function Arrow.Refresh()
@@ -210,57 +266,42 @@ function Arrow.Refresh()
     end
     if not ns.Mover.InDaylight("BestedXP_Arrow") then frame:SetScale(arrowScale()) end
 
+    Killer.arrowNeedsPosition = false
     local enabled = ns.IsEffectivelyEnabled() and ((not ns.db) or ns.db.showArrow ~= false)
     if not enabled and not unlockActive then
-        stopTicking()
         frame:Hide()
         return
     end
 
     local rxp = Killer.GetRXP()
-    local af = rxp and rxp.arrowFrame
-    local hasElement = af and af.element and af.element.wx and af.element.wy
-
-    -- Wrong continent: show static indicator with OnUpdate completely detached (0 CPU).
-    if hasElement and af.wrongContinent then
-        stopTicking()
-        lastWrongContinent = true
-        lastElement = nil
-        lastAngle = 0
-        lastDist = -1
-        lastTintState = "warn"
-        arrowTex:SetRotation(0)
-        arrowTex:SetVertexColor(Theme.warn[1], Theme.warn[2], Theme.warn[3], 1)
-        titleText:SetText("Different Zone")
-        distText:SetText("~")
-        frame:SetAlpha(1)
-        frame:Show()
-        return
-    end
-
-    local hasTarget = hasElement and not rxp.hideArrow
-
-    if not hasTarget then
-        stopTicking()
-        if unlockActive then
-            frame:SetAlpha(1)
-            arrowTex:SetRotation(0)
-            lastTintState = nil
-            applyArrowTint("accent")
-            titleText:SetText("Waypoint Arrow")
-            distText:SetText("42 yd")
-            frame:Show()
-        else
-            frame:Hide()
+    local changed = syncStyle(rxp)
+    local element, wrongContinent = activeWaypoint(rxp)
+    if element then
+        if element == lastElement then
+            updateWaypointLabel(rxp, element)
+            if not changed and frame:GetScript("OnUpdate") then return end
         end
+        if drawWaypoint(rxp, element) then showArrow() end
         return
     end
 
-    frame:SetAlpha(1)
-    frame:Show()
-    elapsedAccum = ns.ARROW_TICK_INTERVAL
-    onTick(frame, ns.ARROW_TICK_INTERVAL)
-    frame:SetScript("OnUpdate", onTick)
+    lastElement = nil
+    if not wrongContinent and not unlockActive then
+        frame:Hide()
+        return
+    end
+
+    -- Cross-zone indicator and move-mode preview are both static.
+    arrowTex:SetRotation(0)
+    applyArrowTint(wrongContinent and Theme.warn or Theme.accent)
+    if wrongContinent then
+        setLabel(style == "rxp" and "" or "Different Zone")
+        distText:SetText("~")
+    else
+        setLabel("Waypoint Arrow")
+        distText:SetText(style == "rxp" and "(42yd)" or "42 yd")
+    end
+    showArrow()
 end
 
 function Arrow.SetScale(scale)
@@ -386,7 +427,7 @@ function Arrow.Init()
 
     frame = CreateFrame("Frame", "BestedXPArrowFrame", UIParent)
     frame:SetSize(BASE_WIDTH, BASE_HEIGHT)
-    frame:SetFrameStrata("MEDIUM")
+    frame:SetFrameStrata(W.HUD_STRATA)
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
     frame:EnableMouse(true)
@@ -413,7 +454,8 @@ function Arrow.Init()
         end
         if GameTooltip and not (GameTooltip.IsForbidden and GameTooltip:IsForbidden()) then
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-            GameTooltip:SetText(titleText:GetText() or "Waypoint", 1, 1, 1)
+            local label = titleText:GetText()
+            GameTooltip:SetText(label and label ~= "" and label or "Waypoint", 1, 1, 1)
             GameTooltip:AddLine("Right-click to skip waypoint", 0.65, 0.65, 0.65)
             GameTooltip:Show()
         end
@@ -427,28 +469,22 @@ function Arrow.Init()
     end)
 
     arrowTex = frame:CreateTexture(nil, "ARTWORK")
-    arrowTex:SetSize(34, 34)
     arrowTex:SetPoint("TOP", frame, "TOP", 0, 0)
-    arrowTex:SetTexture(ARROW_TEXTURE)
-    if not arrowTex:GetTexture() then
-        arrowTex:SetTexture(FALLBACK_TEXTURE)
-    end
-    arrowTex:SetVertexColor(Theme.accent[1], Theme.accent[2], Theme.accent[3], 1)
 
     titleText = W.Text(frame, 11, Theme.text, "CENTER")
     W.SetFont(titleText, 11, "OUTLINE")
-    titleText:SetPoint("TOP", arrowTex, "BOTTOM", 0, -2)
-    titleText:SetWidth(BASE_WIDTH + 60)
 
     distText = W.Text(frame, 10, Theme.muted, "CENTER")
     W.SetFont(distText, 10, "OUTLINE")
-    distText:SetPoint("TOP", titleText, "BOTTOM", 0, -1)
 
+    frame:SetScript("OnHide", syncTicking)
+    frame:SetScript("OnShow", syncTicking)
     frame:Hide()
 
     Theme.OnChange(function()
-        lastTintState = nil
-        applyArrowTint("accent")
+        -- The widget skin reapplies fonts, and some palettes update in place.
+        lastTexture = nil
+        Arrow.Refresh()
     end)
 
     Killer.On("arrow", Arrow.Refresh)

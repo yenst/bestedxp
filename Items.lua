@@ -601,7 +601,7 @@ function Items.Init()
 
     local sz = buttonSize()
     frame = W.Panel(UIParent, Theme.bg, Theme.border)
-    frame:SetFrameStrata("MEDIUM")
+    frame:SetFrameStrata(W.HUD_STRATA)
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
     frame:EnableMouse(true)

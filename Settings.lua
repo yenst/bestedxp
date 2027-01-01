@@ -94,9 +94,12 @@ local function addSectionHeader(parent, x, y, text)
 end
 
 local function addSegmentedRow(parent, x, y, label, options, getSelected, onSelect)
-    local lbl = W.Text(parent, 11, Theme.text)
-    lbl:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 4)
-    lbl:SetText(label)
+    if label then
+        local lbl = W.Text(parent, 11, Theme.text)
+        lbl:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 4)
+        lbl:SetText(label)
+        x = x + 104
+    end
 
     local prevBtn = nil
     for i = 1, #options do
@@ -108,7 +111,7 @@ local function addSegmentedRow(parent, x, y, label, options, getSelected, onSele
         if prevBtn then
             btn:SetPoint("LEFT", prevBtn, "RIGHT", 6, 0)
         else
-            btn:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 104, y)
+            btn:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
         end
         addSync(function()
             btn:SetSelected(getSelected() == opt.value, Theme.muted)
@@ -265,13 +268,14 @@ local function buildWidgetsTab(page, colW)
     addToggle(page, leftX, y, colW, "Include zone rares",
         function() return ns.db.showZoneRares == true end,
         function(v) ns.db.showZoneRares = v; ns.Targets.Refresh() end)
-    y = y - 32
+    y = y - 26
 
     local note = W.Text(page, 10, Theme.muted)
     note:SetWordWrap(true)
     note:SetWidth(colW)
-    note:SetPoint("TOPLEFT", page, "TOPLEFT", rightX, -116)
+    note:SetPoint("TOPLEFT", page, "TOPLEFT", leftX, y)
     note:SetText("Replaces the RXP window. Hover for names, click to target and mark. Turn off portraits for a list. Move and resize in EUI Unlock Mode. Rares may be absent.")
+    y = y - 64
 
     addSectionHeader(page, leftX, y, "Keybindings & Positioning")
     y = y - 18
@@ -323,6 +327,25 @@ local function buildWidgetsTab(page, colW)
         function() return ns.db.arrowScale end,
         function(v) ns.Arrow.SetScale(v) end)
     ry = ry - 46
+
+    addSectionHeader(page, rightX, ry, "Arrow Style")
+    ry = ry - 20
+    addSegmentedRow(page, rightX, ry, nil, {
+        { label = "Dynamic", value = "dynamic", width = 72 },
+        { label = "Fixed color", value = "fixed", width = 80 },
+        { label = "RestedXP", value = "rxp", width = 84 },
+    }, function() return ns.db.arrowStyle end, function(style)
+        ns.db.arrowStyle = style
+        ns.Arrow.Refresh()
+    end)
+    ry = ry - 26
+
+    local styleNote = W.Text(page, 10, Theme.muted)
+    styleNote:SetWordWrap(true)
+    styleNote:SetWidth(colW)
+    styleNote:SetPoint("TOPLEFT", page, "TOPLEFT", rightX, ry)
+    styleNote:SetText("Dynamic changes color with direction and distance. Fixed color keeps your UI accent. RestedXP uses its own arrow and labels. All three use BestedXP's 25 Hz updates.")
+    ry = ry - 70
 
     return math.max(-y, -ry)
 end

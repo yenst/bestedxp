@@ -8,6 +8,9 @@ local W = {}
 ns.W = W
 
 W.FLAT = "Interface\\Buttons\\WHITE8X8"
+-- Forever's World Refresh countdown and minimize button use LOW. Keep the
+-- persistent guide widgets below both, including their clickable children.
+W.HUD_STRATA = "BACKGROUND"
 W.TITLE_BAR_HEIGHT = 25
 W.LOGO_TEXTURE = "Interface\\AddOns\\BestedXP\\Media\\icon"
 local euiIcons = {

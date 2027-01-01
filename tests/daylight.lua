@@ -84,7 +84,7 @@ local function checkSlot(visible)
     assert(not ObjectiveTrackerFrame._bxpTrackerHooked)
 end
 
-BestedXPDB = { showTargets = true, targetIcons = true, replaceQuestTracker = true }
+BestedXPDB = { showTargets = true, targetIcons = true, replaceQuestTracker = true, arrowStyle = "rxp" }
 assert(loadfile("tests/smoke.lua"))(function(ns, brokers, eui, combat, flush)
     local theme = ns.Theme
     assert(theme.daylight and not theme.ellesmere and not next(eui))
@@ -95,10 +95,25 @@ assert(loadfile("tests/smoke.lua"))(function(ns, brokers, eui, combat, flush)
     assert(movers.arrow.frame == ns.Arrow.GetFrame())
     assert(movers.items.frame == ns.Items.GetFrame())
     assert(not ns.Targets or movers.targets)
+    for key, mover in pairs(movers) do
+        assert(mover.frame:GetFrameStrata() == "BACKGROUND", key .. " should stay below the World Refresh notice")
+    end
+    local arrow, title, distance = movers.arrow.frame:GetRegions()
+    assert(arrow:GetTexture():find("rxp_navigation_arrow-1", 1, true) and arrow:GetWidth() == 32)
+    assert(arrow._vc[1] == 1 and title._font == STANDARD_TEXT_FONT and distance._size == 9,
+        "Saved stock style works before a RestedXP theme is available")
     local alias = theme.accent
     accent, font = 0.7, "NewFont"
     callbacks.StyleChanged()
     assert(theme.font == font and alias[1] == accent)
+    assert(arrow._vc[1] == 1 and title._font == STANDARD_TEXT_FONT)
+    ns.db.arrowStyle = "fixed"
+    ns.Arrow.Refresh()
+    assert(arrow._vc[1] == accent and title._font == font and distance._size == 10)
+    accent = 0.5
+    callbacks.StyleChanged()
+    assert(arrow._vc[1] == accent and movers.arrow.frame:GetScale() == 1.25,
+        "Fixed arrow follows live Daylight palette changes and keeps the mover scale")
     ns.Settings.Toggle()
     assert(shells > 0 and buttons > 0 and closes > 0)
     ns.Settings.Toggle()
